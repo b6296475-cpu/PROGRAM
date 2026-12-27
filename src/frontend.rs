@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.8">
+<meta name="npb-version" content="v2.9">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -189,10 +189,24 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       if(msg)h+="<div class='m'>"+esc(msg)+"</div>";
       h+="<p>Salin file pembaruan (.html / .zip) ke folder:<br><code>"+esc(v.updateDir)+"</code></p><button id='npbUp'>Pasang pembaruan sekarang</button>";
       /* v1.74: PEMBARUAN OTOMATIS DARI REPO GITHUB (permintaan: aplikasi
-         mengambil pembaruan dari repo github) — kotak alamat + tombol cek. */
-      var gr=(ghStore().repo)||"";
+         mengambil pembaruan dari repo github) — kotak alamat + tombol cek.
+         v2.9: link pembaruan kini TERSIMPAN ADMIN (config host, endpoint
+         update/repo + tombol PENGATURAN) — operator hanya MELIHAT link
+         yang dipasang admin, kotak isian HANYA untuk admin yang belum
+         memasang link (permintaan pemilik: operator tidak bisa memasukkan
+         link sendiri, hanya mengikuti setting admin). */
+      var sGh=npbSess(),adminGh=!!(sGh&&sGh.r==="admin");
+      var repoTersimpan=await ghRepoSaved();
       h+="<h4 style='margin:14px 0 4px'>Pembaruan otomatis dari repo GitHub</h4>";
-      h+="<div style='margin:4px 0'><input id='npbGhRepo' placeholder='mis. https://github.com/USER/Bli' value='"+esc(gr)+"' style='width:70%;padding:5px 8px;border:1px solid #bbb;border-radius:6px;font:13px system-ui'></div>";
+      if(repoTersimpan){
+        h+="<div style='margin:4px 0;font-size:13px'>Link pembaruan (dipasang ADMIN): <b>"+esc(repoTersimpan)+"</b>"+(adminGh?" — ganti lewat tombol PENGATURAN di menu akun.":"")+"</div>";
+      }else if(adminGh){
+        var gr=(ghStore().repo)||"";
+        h+="<div style='margin:4px 0'><input id='npbGhRepo' placeholder='mis. https://github.com/USER/REPO' value='"+esc(gr)+"' style='width:70%;padding:5px 8px;border:1px solid #bbb;border-radius:6px;font:13px system-ui'></div>";
+        h+="<div style='font-size:12px;color:#555'>Belum tersimpan permanen — buka tombol PENGATURAN (menu akun) lalu SIMPAN supaya semua pengguna mengikuti link ini.</div>";
+      }else{
+        h+="<div style='margin:4px 0;font-size:13px;color:#555'>Link pembaruan belum dipasang oleh ADMIN — hubungi admin Anda (kotak link hanya ada di akun admin).</div>";
+      }
       h+="<div style='margin:4px 0'><button class='s' id='npbGhCheck'>CEK PEMBARUAN GITHUB</button> <span style='font-size:12px;color:#555'>repo PUBLIC; versi dari dist/VERSION.txt; paket dari dist/Bli-update.zip</span></div>";
       /* v1.99: pintu manual ke pemeriksaan APLIKASI PENDUKUNG — spanduk
          deteksi otomatis hanya muncul saat ada alat BARU yang kurang, maka
@@ -540,8 +554,11 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     var sBox=document.createElement("div");
     sBox.id="npbSBox";
     sBox.innerHTML="<div class='c'>"+
-      "<h3>PENGATURAN \u2014 Persetujuan Telegram</h3>"+
-      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN.</div>"+
+      "<h3>PENGATURAN \u2014 Sumber Pembaruan (GitHub)</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Link repo GitHub yang dipakai aplikasi untuk mencari pembaruan \u2014 tersimpan permanen di config aplikasi (folder data); operator hanya mengikuti link ini.</div>"+
+      "<div id='npbGhBox'></div>"+
+      "<h3 style='margin-top:16px'>Persetujuan Telegram (Token Bot &amp; Chat ID)</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Token bot + chat id tersimpan permanen di config aplikasi \u2014 operator tidak bisa memasukkannya sendiri.</div>"+
       "<div id='npbOtpBox'></div>"+
       "<h3 style='margin-top:16px'>HAPUS CACHE</h3>"+
       "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Centang yang TIDAK boleh dihapus \u2014 sisanya dihapus bersih.</div>"+
@@ -567,6 +584,59 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
        - Pembersihan berjalan di LATAR (thread host); NOTIF kiri-bawah
          menampilkan PERSENTASE yang maju per file (poll 300 ms ke
          /api/cache/progress) sampai SELESAI + ringkasan. */
+    /* ============ v2.9: PANEL LINK PEMBARUAN GITHUB (KHUSUS ADMIN) ============
+       Permintaan pemilik: "buat link github untuk update dan token bot,
+       chat id tersimpan terus jadi pengguna operator tidak bisa
+       memasukkannya sendiri ... yang bisa mensetting hanya admin dan
+       yang operator hanya mengikuti apa yang disetting admin".
+       Link repo yang diketik admin disimpan host ke config.json
+       (endpoint /api/update/repo-set — non-admin ditolak 403) dan
+       dipakai SEMUA pengguna: jendela versi hanya menampilkan link
+       (operator tanpa kotak isian) dan host memaksa repo tersimpan
+       pada update/check + update/download. Isian awal = link lama di
+       localStorage bila ada (migrasi satu klik SIMPAN). */
+    async function npbRenderGh(el){
+      var saved="";
+      try{var r=await pj("update/repo");saved=(r&&r.repo)||"";}catch(e){}
+      ghRepoCache(saved);
+      var h="";
+      if(saved){
+        h+="<div class='m' style='background:#e8f8ee'>TERSIMPAN \u2014 semua pengguna aplikasi ini mencari pembaruan di repo <b>"+esc(saved)+"</b>. Operator hanya mengikuti link ini.</div>";
+      }else{
+        h+="<div class='m'>BELUM ADA LINK TERSIMPAN \u2014 isi alamat repo GitHub (PUBLIC) lalu SIMPAN; setelah itu semua pengguna mengikuti link ini.</div>";
+      }
+      h+="<div style='display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px'>";
+      h+="<input id='npbGhRepoIn' placeholder='mis. https://github.com/USER/REPO' style='flex:1 1 240px;padding:5px 8px;border:1px solid #bbb;border-radius:6px;font:13px system-ui'>";
+      h+="<button class='s' id='npbGhRepoSave'>SIMPAN</button><button class='s' id='npbGhRepoHapus' style='display:none'>HAPUS LINK</button></div>";
+      h+="<div id='npbGhMsg' class='m' style='display:none'></div>";
+      el.innerHTML=h;
+      var inp=el.querySelector("#npbGhRepoIn"),msg=el.querySelector("#npbGhMsg"),
+          bSim=el.querySelector("#npbGhRepoSave"),bHap=el.querySelector("#npbGhRepoHapus");
+      if(saved){inp.value=saved;bHap.style.display="";}
+      else{try{var lama=ghNorm((ghStore().repo)||"");if(lama)inp.value=lama;}catch(eL){}}
+      function say(t,ok){msg.style.display="block";msg.textContent=t;msg.style.background=ok?"#e8f8ee":"#fdeaea";}
+      function simpan(repo){
+        return pj("update/repo-set",{repo:repo,role:"admin"}).then(function(r2){
+          ghRepoCache((r2&&r2.repo)||"");
+          if((r2&&r2.repo)||"")say("Tersimpan permanen \u2014 semua pengguna (operator) kini mengikuti link "+r2.repo+".",true);
+          else say("Link tersimpan DIHAPUS \u2014 operator tidak lagi bisa cek pembaruan sampai admin memasang link baru.",true);
+          npbRenderGh(el);
+        });
+      }
+      bSim.onclick=async function(){
+        bSim.disabled=true;bSim.textContent="MENYIMPAN\u2026";
+        try{
+          var v=ghNorm(inp.value);
+          if(!v){say("Alamat repo GitHub tidak dikenali \u2014 tulis bentuk https://github.com/USER/REPO atau USER/REPO.",false);bSim.disabled=false;bSim.textContent="SIMPAN";return;}
+          await simpan(v);
+        }catch(e2){say(((e2&&e2.message)||String(e2)),false);bSim.disabled=false;bSim.textContent="SIMPAN";}
+      };
+      bHap.onclick=async function(){
+        if(!confirm("Hapus link pembaruan tersimpan? Operator tidak akan bisa cek/memasang pembaruan sampai admin memasang link baru."))return;
+        bHap.disabled=true;
+        try{await simpan("");}catch(e3){say(((e3&&e3.message)||String(e3)),false);bHap.disabled=false;}
+      };
+    }
     var cacheDlg=null,cacheToast=null,cacheTimer=null,cacheGagal=0;
     function cacheFmtByte(n){
       n=Number(n)||0;
@@ -712,6 +782,8 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       sBox.style.display="flex";
       var ob=document.getElementById("npbOtpBox");
       if(ob)npbRenderOtp(ob);
+      var gb=document.getElementById("npbGhBox");
+      if(gb)npbRenderGh(gb); /* v2.9: panel link pembaruan GitHub (khusus admin) */
     };
 
     /* ============ v1.74: PEMBARUAN OTOMATIS DARI REPO GITHUB ============
@@ -736,6 +808,22 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
        dengan yang sedang aktif". Cek versi untuk tampilan tetap memakai
        raw/HEAD (CORS "*" aman utk WebView2 localhost). */
     var GH_KEYS="npbGhRepo",GH_STORE="npbGhState";
+    /* v2.9: LINK PEMBARUAN TERSIMPAN ADMIN — repo yang dipasang lewat
+       tombol PENGATURAN (endpoint update/repo-set) disimpan host di
+       config.json (folder data aplikasi) dan DIPAKAI SEMUA PENGGUNA:
+       operator TIDAK BISA memasukkan link sendiri (permintaan pemilik:
+       "yang operator hanya mengikuti apa yang disetting admin");
+       host juga memaksa repo tersimpan pada update/check + download.
+       localStorage lama (npbGhRepo) hanya jadi ISIAN AWAL admin saat
+       memasang link pertama kali. */
+    var GH_SAVED=null;
+    async function ghRepoSaved(){
+      if(GH_SAVED===null){
+        try{var r=await pj("update/repo");GH_SAVED=(r&&r.repo)||"";}catch(e){GH_SAVED="";}
+      }
+      return GH_SAVED;
+    }
+    function ghRepoCache(repo){GH_SAVED=repo||"";}
     function ghNorm(url){
       /* terima: https://github.com/USER/REPO(.git) / USER/REPO / nama repo saja */
       var s=String(url||"").trim();
@@ -810,7 +898,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
        tampil (tidak pernah mengganggu pemakaian). */
     var GH_LAST="npbGhLastCheck",GH_JEDA=12*60*60*1000;
     async function ghAutoCheck(){
-      var repo=ghNorm((ghStore().repo)||"");
+      var repo=await ghRepoSaved();
       if(!repo)return;
       try{
         var last=parseInt(localStorage.getItem(GH_LAST)||"0",10)||0;
@@ -836,11 +924,18 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     }
     /* ----- cek versi GitHub + tawarkan pemasangan (v1.74) ----- */
     async function ghCheck(){
-      var repo=ghNorm((ghStore().repo)||"");
-      var inp=document.getElementById("npbGhRepo");
-      if(inp){var iv=ghNorm(inp.value);if(iv)repo=iv;}
-      if(!repo){render('Isi alamat repo GitHub dulu (mis. https://github.com/USER/Bli).');return;}
-      var o=ghStore();o.repo=repo;ghSave(o);
+      /* v2.9: repo TERSIMPAN admin SELALU menang (host memakainya juga
+         pada update/check + download); kotak isian hanya dipakai admin
+         yang BELUM memasang link tersimpan. Operator mengikuti link
+         admin — tidak bisa mengetik link sendiri. */
+      var repo=await ghRepoSaved();
+      if(!repo){
+        var sGh=npbSess(),adminGh=!!(sGh&&sGh.r==="admin");
+        var inp=document.getElementById("npbGhRepo");
+        if(adminGh&&inp){var iv=ghNorm(inp.value);if(iv)repo=iv;}
+        if(!repo){render(adminGh?'Isi alamat repo GitHub dulu (mis. https://github.com/USER/REPO) \u2014 atau buka tombol PENGATURAN untuk memasang link permanen.':'Link pembaruan belum dipasang oleh ADMIN \u2014 hubungi admin Anda.');return;}
+        var o=ghStore();o.repo=repo;ghSave(o);
+      }
       render("Memeriksa versi di repo "+repo+" ...");
       try{
         /* v1.98: cek lewat host dulu (SHA-pinned, selalu segar); fallback
@@ -2820,7 +2915,7 @@ h1.npbHero .npbHeroT{font-size:36px;font-weight:900;letter-spacing:3.5px;backgro
    <div class="status" id="sumberStatus">Pilih file untuk tiap slot.</div>
    <div class="cpPanel" id="sumberAutoPanel" style="margin-top:10px">
     <div class="cpTitle">FOLDER SUMBER OTOMATIS <span class="cpStat dim" id="sumberAutoName">belum ada folder</span></div>
-    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih folder sumber sekali — file diambil otomatis sesuai nama slot, di folder itu MAUPUN semua subfoldernya (8 tingkat).">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled title="Pindai folder sumber + semua subfolder (8 tingkat), lalu ambil file yang lebih baru">AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
+    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih folder sumber sekali — file diambil otomatis sesuai nama slot, di folder itu MAUPUN semua subfoldernya (8 tingkat).">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled title="v2.9: ambil SEMUA file yang cocok di folder sumber + semua subfoldernya (8 tingkat) SEKALI TEKAN — file yang baru dibuat sekalipun langsung diambil; lalu aslinya dipindah ke BACKUP (bila dicentang)">AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
     <div class="status" id="sumberAutoStatus" style="margin:6px 0 0;white-space:pre-line">Belum ada folder sumber.</div>
    </div>
    <div id="sumberGrid"></div>
@@ -11223,7 +11318,13 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
      Satu folder sumber (dipilih sekali, handle tersimpan). Saat program dibuka dan lewat AMBIL SEKARANG: file di folder itu
      dicocokkan dengan NAMA/INISIAL slot; hanya yang LEBIH BARU dari file slot yang diambil (slot lama tetap dipakai bila tak
      ada yang baru). Masuk lewat saveSlot (permanen + semua fitur + BACKUP\<nama file>\<tanggal>\). File asli dipindahkan
-     (dihapus dari folder sumber) HANYA setelah salinan slot dan backup terbukti utuh. Subfolder tidak dimasuki. */
+     (dihapus dari folder sumber) HANYA setelah salinan slot dan backup terbukti utuh. Subfolder tidak dimasuki.
+     v2.9 (permintaan: "harus ditekan berkali-kali baru semua ter-upload"): tekanan MANUAL —
+     tombol AMBIL SEKARANG, pemilihan folder, dan klik-lanjut — kini mengambil SEMUA
+     file yang cocok SEKALI TEKAN: file yang baru saja dibuat langsung diambil, file
+     dengan waktu ubah LAMA juga diambil (tidak lagi syarat "lebih baru dari isi slot"),
+     slot multi mengambil file dari SEMUA hari, dan izin folder data diminta langsung.
+     Pengambilan OTOMATIS saat aplikasi dibuka tetap konservatif seperti sebelumnya. */
   var autoH = null, autoName = "", autoCfg = { auto: true, move: true }, autoBusy = false, autoArmed = false;
   function autoNum(v, d) { return (typeof v === "number" && v >= 0) ? v : d; } /* v: kait uji; d: nilai asli */
   function autoSay(t) { var el = $("sumberAutoStatus"); if (el) el.textContent = t; }
@@ -11323,14 +11424,21 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }
     ["pointerdown", "keydown", "click"].forEach(function (n) { document.addEventListener(n, onG, true); });
   }
-  /* folder data: ok (bisa menulis) | wait (izin belum diberikan) | denied | none (belum dipilih) | ro (hanya-baca: tak ada backup) */
-  async function autoRootState() {
+  /* folder data: ok (bisa menulis) | wait (izin belum diberikan) | denied | none (belum dipilih) | ro (hanya-baca: tak ada backup)
+     v2.9: minta=true (tekanan MANUAL pengguna) — izin folder data langsung DIPINTA
+     (gerakan pengguna ada pada klik tombol); dulu state "wait" hanya menampilkan
+     "klik di mana saja untuk mencoba lagi" sehingga pengguna harus menekan ulang
+     berkali-kali sebelum file bisa diambil. */
+  async function autoRootState(minta) {
     var r = folderRoot();
     if (!r) return "none";
     if (r.fallback) return "ro";
     try { if (typeof fixedFolderBad !== "undefined" && fixedFolderBad) return "ro"; } catch (e) {}
     var p = "prompt";
     try { p = await r.queryPermission({ mode: "readwrite" }); } catch (e2) { p = "denied"; }
+    if (p === "prompt" && minta) {
+      try { var rqD = r.requestPermission({ mode: "readwrite" }); rqD.catch(function () {}); p = await rqD; } catch (eM) { p = "prompt"; }
+    }
     return p === "granted" ? "ok" : (p === "denied" ? "denied" : "wait");
   }
   /* "wait": tunggu izin sampai ms; "none": tunggu singkat (folder data dipulihkan saat program dibuka) */
@@ -11380,9 +11488,14 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   }
   function autoDay(t) { var d = new Date(t || 0); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
   function autoByName(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); }
-  /* pilih file terbaru per slot (slot multi: semua file di HARI yang sama dengan yang terbaru); kosong/<1 menit dilewati */
-  function autoSelect(s, items) {
-    var now = Date.now(), settle = autoNum(window.__npbAutoSettleMs, 60000), ok = [], baru = 0;
+  /* pilih file terbaru per slot (slot multi: semua file di HARI yang sama dengan yang terbaru); kosong/<1 menit dilewati.
+     v2.9: MANUAL (AMBIL SEKARANG / pilih folder / klik-lanjut) = ambil SEMUA file
+     yang cocok SEKALI TEKAN — jeda "file masih baru" dipendekkan 60 dtk -> 1,5 dtk
+     (hanya file yang BENAR-BENAR sedang ditulis yang dilewati) dan slot multi
+     mengambil file SEMUA HARI (bukan sehari saja). Otomatis saat dibuka tetap
+     konservatif (60 dtk + sehari saja) seperti v2.1. */
+  function autoSelect(s, items, manual) {
+    var now = Date.now(), settle = manual ? autoNum(window.__npbAutoSettleMsManual, 1500) : autoNum(window.__npbAutoSettleMs, 60000), ok = [], baru = 0;
     items.forEach(function (it) {
       if (!(it.size > 0)) return;
       if (now - it.mtime < settle) { baru++; return; }
@@ -11393,7 +11506,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
        folder sumber didahulukan sebelum file senama di subfolder). */
     ok.sort(function (a, b) { return (b.mtime - a.mtime) || ((a.depth || 0) - (b.depth || 0)) || autoByName(a, b); });
     var pick = [ok[0]];
-    if (s.multi) { var d0 = autoDay(ok[0].mtime); pick = ok.filter(function (it) { return autoDay(it.mtime) === d0; }).sort(autoByName); }
+    if (s.multi) pick = manual ? ok.slice().sort(autoByName) : ok.filter(function (it) { return autoDay(it.mtime) === autoDay(ok[0].mtime); }).sort(autoByName);
     return { pick: pick, baru: baru };
   }
   function autoIsNewer(rec, pick) {
@@ -11431,14 +11544,19 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       return "ok";
     } catch (e) { return "gagal: " + errMsg(e); }
   }
-  async function autoRun(why) {
+  async function autoRun(why, manual) {
     if (autoBusy || !autoH) return;
     var H = autoH; /* folder yang dipakai sepanjang proses ini; diganti/dilepas di tengah jalan -> berhenti */
     autoBusy = true; autoUi();
     var sum = "";
     try {
       var moveOn = !!autoCfg.move;
-      autoSay("Memeriksa folder sumber…");
+      autoSay(manual ? "Mengambil SEMUA file yang cocok dari folder sumber…" : "Memeriksa folder sumber…");
+      /* v2.9: tekanan manual = ada gerakan pengguna — minta izin folder data
+         LANGSUNG sekali di awal; dulu state "wait" hanya menampilkan "klik di
+         mana saja untuk mencoba lagi" (salah satu alasan harus menekan
+         berkali-kali). Pengambilan otomatis tetap menunggu diam-diam. */
+      if (manual) { try { await autoRootState(true); } catch (ePerm) {} }
       var rs = await autoWaitRoot(autoNum(window.__npbAutoWaitMs, 90000));
       if (rs === "wait" || rs === "denied" || ((rs === "ro" || rs === "none") && moveOn)) {
         sum = { wait: "Folder data belum siap — file belum diambil. Klik di mana saja untuk mencoba lagi.",
@@ -11458,10 +11576,16 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
         if (!items || !items.length) continue;
         if (H !== autoH) { lines.push("Dihentikan — folder sumber diganti/dilepas."); break; }
         try {
-          var sel = autoSelect(s, items);
+          var sel = autoSelect(s, items, manual);
           nBaru += sel.baru;
           if (!sel.pick.length) continue;
-          if (!autoIsNewer(await slotRec(s.key), sel.pick)) continue; /* tidak ada yang lebih baru: slot lama tetap dipakai */
+          /* v2.9: tekanan MANUAL (AMBIL SEKARANG) SELALU memasang file yang ada
+             di folder — syarat "lebih baru dari isi slot" dihapus untuk manual
+             (file salinan yang membawa waktu-ubah LAMA tidak pernah terambil
+             meski ditekan berkali-kali; nama/ukuran beda = file beda, saveSlot
+             tetap melewatkan file yang benar-benar identik). Otomatis saat
+             dibuka tetap konservatif. */
+          if (!manual && !autoIsNewer(await slotRec(s.key), sel.pick)) continue; /* tidak ada yang lebih baru: slot lama tetap dipakai */
           var big = false, cp = [];
           for (var j = 0; j < sel.pick.length; j++) {
             var it = sel.pick[j];
@@ -11486,6 +11610,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
         } catch (eS) { lines.push(s.label + ": gagal (" + errMsg(eS) + ")"); }
       }
       if (nImp) sum = "✓ " + nImp + " slot diperbarui: " + namaImp.join(", ") + (moveOn ? " · " + nMove + " file dipindah ke BACKUP" : "");
+      else if (manual) sum = "Tidak ada file yang cocok di folder sumber." + (nBaru ? " (" + nBaru + " file dilewati — baru saja ditulis; tunggu ±2 detik lalu AMBIL SEKARANG lagi.)" : "");
       else sum = "Tidak ada file baru — file lama di slot tetap dipakai." + (nBaru ? " (" + nBaru + " file masih baru, dilewati)" : "");
       autoSay([sum].concat(lines).join("\n"));
       await sput("autoLast", { t: Date.now(), s: sum });
@@ -11505,7 +11630,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       else { autoSay("Menunggu izin folder sumber — klik di mana saja."); autoArm(); }
       return;
     }
-    await autoRun(why);
+    await autoRun(why, !!gesture);
   }
   async function autoBoot() {
     var c = await sget("autoCfg");
@@ -11529,7 +11654,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     autoH = d; autoName = d.name || "";
     await sput("autoSrc", { h: d, name: autoName, t: Date.now() });
     autoUi();
-    await autoRun("pilih");
+    await autoRun("pilih", true); /* v2.9: pemilihan folder = tekanan manual: ambil SEMUA yang cocok SEKALI TEKAN */
   }
   (function initAuto() {
     var bp = $("sumberAutoPick"), bn = $("sumberAutoNow"), bd = $("sumberAutoDel"), ca = $("sumberAutoOn"), cm = $("sumberAutoMove");
