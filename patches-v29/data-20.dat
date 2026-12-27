@@ -1,0 +1,27 @@
+[JALUR]
+CARA-KERJA-FITUR.txt
+[LABEL]
+AMBIL SEKARANG sekali tekan
+[LAMA]
+239
+  T:\NPB TITIP atau T:\) diambil sesuai nama/inisial slot
+  (MINOR, LPP, HRGBELI, MSTXHG, DISP, MASTERDC, STOR, TRNH1).
+  TRNH BULANAN (TRNH2) TIDAK diambil dari folder sumber -
+  upload manual di layar ITEM TIDAK BERGERAK. Opsi "otomatis
+[BARU]
+850
+  T:\NPB TITIP atau T:\) diambil sesuai nama/inisial slot
+  (MINOR, LPP, HRGBELI, MSTXHG, DISP, MASTERDC, STOR, TRNH1).
+  v2.9 - AMBIL SEKARANG mengambil SEMUA file yang cocok
+  SEKALI TEKAN (tidak lagi harus ditekan berkali-kali): file
+  yang BARU SAJA dibuat langsung diambil (jeda aman hanya 1,5
+  detik untuk file yang benar-benar masih ditulis), file dengan
+  waktu-ubah lama tetap diambil (tidak lagi syarat "lebih baru
+  dari isi slot"), slot multi (MSTXHG) mengambil file SEMUA
+  hari sekaligus, dan izin folder data diminta langsung pada
+  klik tombol. Pengambilan OTOMATIS saat aplikasi dibuka tetap
+  konservatif (file < 1 menit dilewati, hanya sehari untuk slot
+  multi) agar file yang sedang diekspor tidak terpotong.
+  TRNH BULANAN (TRNH2) TIDAK diambil dari folder sumber -
+  upload manual di layar ITEM TIDAK BERGERAK. Opsi "otomatis
+[AKHIR]
