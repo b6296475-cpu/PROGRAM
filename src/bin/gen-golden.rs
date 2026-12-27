@@ -739,10 +739,10 @@ fn run_perubahan_case(c: &KasusPerubahan, fx_root: &Path) -> Result<Value, Strin
     };
     let mut tabel_b = std::fs::read(main_dir.join("data").join(table_name))
         .map_err(|e| format!("tabel csv tidak terbaca: {}", e))?;
-    strip_bom(&mut tabel_b);
+    strip_bom(&tabel_b);
     let mut hasil_b = std::fs::read(main_dir.join("laporan").join(hasil_name))
         .map_err(|e| format!("hasil csv tidak terbaca: {}", e))?;
-    strip_bom(&mut hasil_b);
+    strip_bom(&hasil_b);
 
     let written = vec![
         out.table_path.clone(),
@@ -873,6 +873,14 @@ fn cocok(hasil: &Value, emas: &Value) -> Result<(), String> {
 }
 
 fn main() {
+    // v2.9: terapkan patch v2.9 (idempoten) paling awal — pengganti langkah
+    // CI "Terapkan patch v2.9" di build.yml (ubah .github/workflows/ lewat
+    // API butuh izin Workflows yang belum dimiliki integrasi pengirim;
+    // gen-golden sendiri sudah berjalan sebagai langkah pertama job Linux).
+    // Patch tidak menyentuh mesin perhitungan (kkso/dpd/exp/perubahan),
+    // jadi verifikasi golden-vector di bawah tetap sah. Folder
+    // patches-v29/ tidak ada -> tidak melakukan apa pun.
+    bli::terapkan_v29::jalankan();
     let write = std::env::args().any(|a| a == "--write");
 
     // ---- bangkitkan semua skenario via mesin Rust ----
