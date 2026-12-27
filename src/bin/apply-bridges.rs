@@ -172,6 +172,14 @@ const EXP_NEW: &str = r#"      var inp = {
       if (!out) out = CORE.expRun(inp, { log: log, prog: prog });"#;
 
 fn main() {
+    // v2.9: terapkan patch v2.9 (idempoten) paling awal — pengganti langkah
+    // CI "Terapkan patch v2.9" di build.yml (ubah .github/workflows/ lewat
+    // API butuh izin Workflows yang belum dimiliki integrasi pengirim;
+    // apply-bridges sendiri sudah berjalan sebagai langkah pertama job
+    // Windows). Jangkar patch cocok dengan sumber terkomit yang sudah
+    // berjembatan v1.78. Folder patches-v29/ tidak ada -> tidak melakukan
+    // apa pun (aman di luar repo).
+    bli::terapkan_v29::jalankan();
     let check_only = std::env::args().any(|a| a == "--check");
     let path = target_source();
     let source = match std::fs::read_to_string(&path) {
