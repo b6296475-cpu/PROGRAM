@@ -1,0 +1,19 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #1
+[LAMA]
+213
+<html lang="id">
+<head>
+<meta name="npb-version" content="v2.8">
+<script id="npbNative">
+/* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
+[BARU]
+213
+<html lang="id">
+<head>
+<meta name="npb-version" content="v2.9">
+<script id="npbNative">
+/* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
+[AKHIR]
