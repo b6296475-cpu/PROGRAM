@@ -3,3 +3,11 @@
 # build/pengekstrak/CI jadi deterministik (tidak tergantung
 # autocrlf siapa yang men-checkout).
 *.rs text eol=lf
+
+# v2.9.1: payload patch v2.9 juga wajib LF — panjang byte [LAMA]/[BARU]
+# di dalamnya dihitung atas teks LF. Runner Windows (autocrlf=true)
+# mengonversi file .dat jadi CRLF saat checkout tanpa atribut ini,
+# sehingga parser terapkan_v29 menerima "[JALUR]\r" dan job
+# build-windows gugur (run #76). Patcher ikut dinormalisasi di
+# muat_suntingan() sebagai jaring pengaman.
+patches-v29/*.dat text eol=lf

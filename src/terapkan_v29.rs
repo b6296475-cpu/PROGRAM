@@ -32,8 +32,12 @@
 // Idempoten: setiap suntingan dilewati bila teks barunya sudah ada;
 // jangkar harus ketemu TEPAT 1x, kalau tidak proses gagal (exit 2)
 // SEBELUM menulis apa pun — keadaan repo tidak pernah setengah jadi.
-// File sasaran dibaca dinormalisasi CRLF->LF supaya cocok di runner
-// Windows.
+// File sasaran DAN payload data-*.dat sama-sama dinormalisasi CRLF->LF
+// (v2.9.1) — runner Windows (autocrlf=true) mengubah .dat jadi CRLF
+// saat checkout tanpa atribut git, membuat parser gagal di "[JALUR]\r"
+// (run #76 build-windows gugur); .gitattributes "patches-v29/*.dat
+// text eol=lf" kini mencegah konversi itu, normalisasi ini jaring
+// pengaman bila atribut itu hilang/di-bypass.
 
 use std::path::PathBuf;
 
@@ -124,8 +128,13 @@ fn muat_suntingan() -> Option<Vec<Sunting>> {
     }
     let mut suntingan: Vec<Sunting> = Vec::new();
     for p in &berkas {
+        // v2.9.1: normalisasi CRLF->LF payload SEBELUM parse — panjang
+        // byte [LAMA]/[BARU] dihitung atas teks LF; bila checkout
+        // Windows (autocrlf=true) mengubah file .dat jadi CRLF,
+        // tanpa ini penanda dibaca "[JALUR]\r" dan assert gagal.
         let isi = std::fs::read_to_string(p)
-            .unwrap_or_else(|e| panic!("terapkan-v29: GAGAL membaca {}: {}", p.display(), e));
+            .unwrap_or_else(|e| panic!("terapkan-v29: GAGAL membaca {}: {}", p.display(), e))
+            .replace("\r\n", "\n");
         let v = parse_berkas(&isi);
         println!("terapkan-v29: {} suntingan dari {}", v.len(), p.display());
         suntingan.extend(v);
