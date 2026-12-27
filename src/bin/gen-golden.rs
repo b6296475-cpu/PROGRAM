@@ -739,10 +739,10 @@ fn run_perubahan_case(c: &KasusPerubahan, fx_root: &Path) -> Result<Value, Strin
     };
     let mut tabel_b = std::fs::read(main_dir.join("data").join(table_name))
         .map_err(|e| format!("tabel csv tidak terbaca: {}", e))?;
-    strip_bom(&tabel_b);
+    strip_bom(&mut tabel_b);
     let mut hasil_b = std::fs::read(main_dir.join("laporan").join(hasil_name))
         .map_err(|e| format!("hasil csv tidak terbaca: {}", e))?;
-    strip_bom(&hasil_b);
+    strip_bom(&mut hasil_b);
 
     let written = vec![
         out.table_path.clone(),
