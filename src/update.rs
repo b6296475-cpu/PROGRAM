@@ -1535,33 +1535,33 @@ mod tests {
     #[test]
     fn test_normalize_repo_url_lengkap() {
         assert_eq!(
-            normalize_repo("https://github.com/B6296475-cpu/DSA"),
-            Some("b6296475-cpu/dsa".to_string())
+            normalize_repo("https://github.com/B6296475-cpu/PROGRAM"),
+            Some("b6296475-cpu/program".to_string())
         );
         assert_eq!(
-            normalize_repo("https://github.com/b6296475-cpu/DSA.git"),
-            Some("b6296475-cpu/dsa".to_string())
+            normalize_repo("https://github.com/b6296475-cpu/PROGRAM.git"),
+            Some("b6296475-cpu/program".to_string())
         );
         assert_eq!(
-            normalize_repo("https://github.com/b6296475-cpu/DSA/"),
-            Some("b6296475-cpu/dsa".to_string())
+            normalize_repo("https://github.com/b6296475-cpu/PROGRAM/"),
+            Some("b6296475-cpu/program".to_string())
         );
         // segmen tambahan diabaikan (sama seperti regex frontend)
         assert_eq!(
-            normalize_repo("https://github.com/b6296475-cpu/DSA/tree/main"),
-            Some("b6296475-cpu/dsa".to_string())
+            normalize_repo("https://github.com/b6296475-cpu/PROGRAM/tree/main"),
+            Some("b6296475-cpu/program".to_string())
         );
     }
 
     #[test]
     fn test_normalize_repo_bentuk_lain() {
         assert_eq!(
-            normalize_repo("git@github.com:B6296475-cpu/DSA.git"),
-            Some("b6296475-cpu/dsa".to_string())
+            normalize_repo("git@github.com:B6296475-cpu/PROGRAM.git"),
+            Some("b6296475-cpu/program".to_string())
         );
         assert_eq!(
-            normalize_repo("B6296475-cpu/DSA"),
-            Some("b6296475-cpu/dsa".to_string())
+            normalize_repo("B6296475-cpu/PROGRAM"),
+            Some("b6296475-cpu/program".to_string())
         );
         assert_eq!(
             normalize_repo("user/repo.git"),
