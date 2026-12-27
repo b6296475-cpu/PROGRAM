@@ -7,14 +7,14 @@ meta npb-version v2.9 #18
       }
       if (nImp) sum = "✓ " + nImp + " slot diperbarui: " + namaImp.join(", ") + (moveOn ? " · " + nMove + " file dipindah ke BACKUP" : "");
       else sum = "Tidak ada file baru — file lama di slot tetap dipakai." + (nBaru ? " (" + nBaru + " file masih baru, dilewati)" : "");
-      autoSay([sum].concat(lines).join("\n");
+      autoSay([sum].concat(lines).join("\n"));
 [BARU]
 529
       }
       if (nImp) sum = "✓ " + nImp + " slot diperbarui: " + namaImp.join(", ") + (moveOn ? " · " + nMove + " file dipindah ke BACKUP" : "");
       else if (manual) sum = "Tidak ada file yang cocok di folder sumber." + (nBaru ? " (" + nBaru + " file dilewati — baru saja ditulis; tunggu ±2 detik lalu AMBIL SEKARANG lagi.)" : "");
       else sum = "Tidak ada file baru — file lama di slot tetap dipakai." + (nBaru ? " (" + nBaru + " file masih baru, dilewati)" : "");
-      autoSay([sum].concat(lines).join("\n");
+      autoSay([sum].concat(lines).join("\n"));
 [AKHIR]
 [JALUR]
 src/frontend.rs
