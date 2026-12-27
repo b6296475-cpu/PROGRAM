@@ -1,0 +1,69 @@
+[JALUR]
+src/api.rs
+[LABEL]
+tabel rute: update/repo + update/repo-set
+[LAMA]
+264
+        // dengan unduhan sehingga versi tampil selalu segar.
+        ("POST", "/api/update/check") => api_update_check(state, body),
+        ("POST", "/api/otp/status") => api_otp_status(state),
+        ("POST", "/api/otp/config") => api_otp_config(state, body),
+[BARU]
+700
+        // dengan unduhan sehingga versi tampil selalu segar.
+        ("POST", "/api/update/check") => api_update_check(state, body),
+        // v2.9: LINK SUMBER PEMBARUAN GitHub TERSIMPAN admin — baca untuk
+        // semua pengguna (operator hanya mengikuti link yang dipasang
+        // admin; host memaksa repo tersimpan pada check + download) dan
+        // pasang/hapus KHUSUS ADMIN (403 AdminOnly seperti otp/config).
+        ("POST", "/api/update/repo") => api_update_repo(state),
+        ("POST", "/api/update/repo-set") => api_update_repo_set(state, body),
+        ("POST", "/api/otp/status") => api_otp_status(state),
+        ("POST", "/api/otp/config") => api_otp_config(state, body),
+[AKHIR]
+[JALUR]
+src/api.rs
+[LABEL]
+unduhan memaksa repo tersimpan
+[LAMA]
+192
+    }
+    let b: UnduhBody = parse_body(body).unwrap_or_default();
+    match update::download_update(state, b.repo.trim()) {
+        Ok(info) => Reply::ok_json(json!({
+            "ok": true,
+[BARU]
+440
+    }
+    let b: UnduhBody = parse_body(body).unwrap_or_default();
+    // v2.9: repo yang dipakai = repo TERSIMPAN admin bila ada (operator
+    // tidak bisa mengunduh paket dari repo lain); bila belum ada yang
+    // tersimpan, pakai repo dari permintaan (perilaku v1.96).
+    let repo = state.gh_repo_effective(&b.repo);
+    match update::download_update(state, &repo) {
+        Ok(info) => Reply::ok_json(json!({
+            "ok": true,
+[AKHIR]
+[JALUR]
+src/api.rs
+[LABEL]
+cek memaksa repo tersimpan
+[LAMA]
+222
+    }
+    let b: CheckBody = parse_body(body).unwrap_or_default();
+    match update::cek_pembaruan(state, b.repo.trim()) {
+        Ok(c) => Reply::ok_json(serde_json::to_value(c).unwrap_or(json!({}))),
+        Err(e) => {
+[BARU]
+458
+    }
+    let b: CheckBody = parse_body(body).unwrap_or_default();
+    // v2.9: repo yang dipakai = repo TERSIMPAN admin bila ada (operator
+    // tidak bisa mengecek repo lain); bila belum ada yang tersimpan, pakai
+    // repo dari permintaan (perilaku v1.98).
+    let repo = state.gh_repo_effective(&b.repo);
+    match update::cek_pembaruan(state, &repo) {
+        Ok(c) => Reply::ok_json(serde_json::to_value(c).unwrap_or(json!({}))),
+        Err(e) => {
+[AKHIR]
