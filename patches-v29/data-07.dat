@@ -1,0 +1,19 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #9
+[LAMA]
+1102
+   <div class="cpPanel" id="sumberAutoPanel" style="margin-top:10px">
+    <div class="cpTitle">FOLDER SUMBER OTOMATIS <span class="cpStat dim" id="sumberAutoName">belum ada folder</span></div>
+    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih folder sumber sekali — file diambil otomatis sesuai nama slot, di folder itu MAUPUN semua subfoldernya (8 tingkat).">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled title="Pindai folder sumber + semua subfolder (8 tingkat), lalu ambil file yang lebih baru">AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
+    <div class="status" id="sumberAutoStatus" style="margin:6px 0 0;white-space:pre-line">Belum ada folder sumber.</div>
+   </div>
+[BARU]
+1218
+   <div class="cpPanel" id="sumberAutoPanel" style="margin-top:10px">
+    <div class="cpTitle">FOLDER SUMBER OTOMATIS <span class="cpStat dim" id="sumberAutoName">belum ada folder</span></div>
+    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih folder sumber sekali — file diambil otomatis sesuai nama slot, di folder itu MAUPUN semua subfoldernya (8 tingkat).">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled title="v2.9: ambil SEMUA file yang cocok di folder sumber + semua subfoldernya (8 tingkat) SEKALI TEKAN — file yang baru dibuat sekalipun langsung diambil; lalu aslinya dipindah ke BACKUP (bila dicentang)">AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
+    <div class="status" id="sumberAutoStatus" style="margin:6px 0 0;white-space:pre-line">Belum ada folder sumber.</div>
+   </div>
+[AKHIR]
