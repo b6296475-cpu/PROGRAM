@@ -1,0 +1,73 @@
+[JALUR]
+src/state.rs
+[LABEL]
+StoredConfig: field gh_repo
+[LAMA]
+54
+    #[serde(default)]
+    pub otp_chat_id: String,
+}
+
+[BARU]
+613
+    #[serde(default)]
+    pub otp_chat_id: String,
+    /// v2.9: alamat repo GitHub untuk PEMBARUAN (mis. "user/program") —
+    /// LINK SUMBER UPDATE yang dipasang oleh ADMIN lewat tombol PENGATURAN
+    /// (endpoint /api/update/repo-set). Tersimpan permanen di config.json
+    /// (folder data aplikasi, ikut bertahan lintas pembaruan) sehingga
+    /// operator TIDAK BISA memasukkan link sendiri: host memaksa repo
+    /// tersimpan ini pada update/check + update/download dan halaman hanya
+    /// menampilkan link yang dipasang admin (permintaan pemilik).
+    #[serde(default)]
+    pub gh_repo: String,
+}
+
+[AKHIR]
+[JALUR]
+src/state.rs
+[LABEL]
+set_gh_repo + gh_repo_effective
+[LAMA]
+45
+        }
+        self.save_config();
+    }
+
+[BARU]
+1159
+        }
+        self.save_config();
+    }
+
+    /// v2.9: simpan LINK SUMBER PEMBARUAN GitHub (repo tersimpan admin).
+    /// String kosong = hapus link (kembali ke keadaan belum dipasang).
+    /// Tersimpan permanen di config.json (folder data aplikasi).
+    pub fn set_gh_repo(&self, repo: &str) {
+        {
+            let mut c = self.cfg.lock().unwrap();
+            c.gh_repo = repo.trim().to_string();
+        }
+        self.save_config();
+    }
+
+    /// v2.9: repo pembaruan yang DIPAKAI host — repo TERSIMPAN admin selalu
+    /// menang atas repo apa pun yang dikirim halaman (operator tidak bisa
+    /// mengarahkan aplikasi ke repo lain lewat devtools/permintaan api);
+    /// bila belum ada yang tersimpan, pakai repo dari permintaan (admin
+    /// masih boleh mengecek repo sebelum menyimpannya — perilaku v1.74).
+    pub fn gh_repo_effective(&self, requested: &str) -> String {
+        let saved = self
+            .cfg
+            .lock()
+            .unwrap()
+            .gh_repo
+            .trim()
+            .to_string();
+        if !saved.is_empty() {
+            return saved;
+        }
+        requested.trim().to_string()
+    }
+
+[AKHIR]
