@@ -1,0 +1,71 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #5
+[LAMA]
+89
+      var ob=document.getElementById("npbOtpBox");
+      if(ob)npbRenderOtp(ob);
+    };
+
+[BARU]
+223
+      var ob=document.getElementById("npbOtpBox");
+      if(ob)npbRenderOtp(ob);
+      var gb=document.getElementById("npbGhBox");
+      if(gb)npbRenderGh(gb); /* v2.9: panel link pembaruan GitHub (khusus admin) */
+    };
+
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #6
+[LAMA]
+220
+       raw/HEAD (CORS "*" aman utk WebView2 localhost). */
+    var GH_KEYS="npbGhRepo",GH_STORE="npbGhState";
+    function ghNorm(url){
+      /* terima: https://github.com/USER/REPO(.git) / USER/REPO / nama repo saja */
+[BARU]
+1011
+       raw/HEAD (CORS "*" aman utk WebView2 localhost). */
+    var GH_KEYS="npbGhRepo",GH_STORE="npbGhState";
+    /* v2.9: LINK PEMBARUAN TERSIMPAN ADMIN — repo yang dipasang lewat
+       tombol PENGATURAN (endpoint update/repo-set) disimpan host di
+       config.json (folder data aplikasi) dan DIPAKAI SEMUA PENGGUNA:
+       operator TIDAK BISA memasukkan link sendiri (permintaan pemilik:
+       "yang operator hanya mengikuti apa yang disetting admin");
+       host juga memaksa repo tersimpan pada update/check + download.
+       localStorage lama (npbGhRepo) hanya jadi ISIAN AWAL admin saat
+       memasang link pertama kali. */
+    var GH_SAVED=null;
+    async function ghRepoSaved(){
+      if(GH_SAVED===null){
+        try{var r=await pj("update/repo");GH_SAVED=(r&&r.repo)||"";}catch(e){GH_SAVED="";}
+      }
+      return GH_SAVED;
+    }
+    function ghRepoCache(repo){GH_SAVED=repo||"";}
+    function ghNorm(url){
+      /* terima: https://github.com/USER/REPO(.git) / USER/REPO / nama repo saja */
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #7
+[LAMA]
+169
+    var GH_LAST="npbGhLastCheck",GH_JEDA=12*60*60*1000;
+    async function ghAutoCheck(){
+      var repo=ghNorm((ghStore().repo)||"");
+      if(!repo)return;
+      try{
+[BARU]
+160
+    var GH_LAST="npbGhLastCheck",GH_JEDA=12*60*60*1000;
+    async function ghAutoCheck(){
+      var repo=await ghRepoSaved();
+      if(!repo)return;
+      try{
+[AKHIR]
