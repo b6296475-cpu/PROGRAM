@@ -1,0 +1,50 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #10
+[LAMA]
+586
+     dicocokkan dengan NAMA/INISIAL slot; hanya yang LEBIH BARU dari file slot yang diambil (slot lama tetap dipakai bila tak
+     ada yang baru). Masuk lewat saveSlot (permanen + semua fitur + BACKUP\<nama file>\<tanggal>\). File asli dipindahkan
+     (dihapus dari folder sumber) HANYA setelah salinan slot dan backup terbukti utuh. Subfolder tidak dimasuki. */
+  var autoH = null, autoName = "", autoCfg = { auto: true, move: true }, autoBusy = false, autoArmed = false;
+  function autoNum(v, d) { return (typeof v === "number" && v >= 0) ? v : d; } /* v: kait uji; d: nilai asli */
+[BARU]
+1114
+     dicocokkan dengan NAMA/INISIAL slot; hanya yang LEBIH BARU dari file slot yang diambil (slot lama tetap dipakai bila tak
+     ada yang baru). Masuk lewat saveSlot (permanen + semua fitur + BACKUP\<nama file>\<tanggal>\). File asli dipindahkan
+     (dihapus dari folder sumber) HANYA setelah salinan slot dan backup terbukti utuh. Subfolder tidak dimasuki.
+     v2.9 (permintaan: "harus ditekan berkali-kali baru semua ter-upload"): tekanan MANUAL —
+     tombol AMBIL SEKARANG, pemilihan folder, dan klik-lanjut — kini mengambil SEMUA
+     file yang cocok SEKALI TEKAN: file yang baru saja dibuat langsung diambil, file
+     dengan waktu ubah LAMA juga diambil (tidak lagi syarat "lebih baru dari isi slot"),
+     slot multi mengambil file dari SEMUA hari, dan izin folder data diminta langsung.
+     Pengambilan OTOMATIS saat aplikasi dibuka tetap konservatif seperti sebelumnya. */
+  var autoH = null, autoName = "", autoCfg = { auto: true, move: true }, autoBusy = false, autoArmed = false;
+  function autoNum(v, d) { return (typeof v === "number" && v >= 0) ? v : d; } /* v: kait uji; d: nilai asli */
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #11
+[LAMA]
+335
+    ["pointerdown", "keydown", "click"].forEach(function (n) { document.addEventListener(n, onG, true); });
+  }
+  /* folder data: ok (bisa menulis) | wait (izin belum diberikan) | denied | none (belum dipilih) | ro (hanya-baca: tak ada backup) */
+  async function autoRootState() {
+    var r = folderRoot();
+    if (!r) return "none";
+[BARU]
+635
+    ["pointerdown", "keydown", "click"].forEach(function (n) { document.addEventListener(n, onG, true); });
+  }
+  /* folder data: ok (bisa menulis) | wait (izin belum diberikan) | denied | none (belum dipilih) | ro (hanya-baca: tak ada backup)
+     v2.9: minta=true (tekanan MANUAL pengguna) — izin folder data langsung DIPINTA
+     (gerakan pengguna ada pada klik tombol); dulu state "wait" hanya menampilkan
+     "klik di mana saja untuk mencoba lagi" sehingga pengguna harus menekan ulang
+     berkali-kali sebelum file bisa diambil. */
+  async function autoRootState(minta) {
+    var r = folderRoot();
+    if (!r) return "none";
+[AKHIR]
