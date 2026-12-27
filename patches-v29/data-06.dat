@@ -1,0 +1,34 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #8
+[LAMA]
+460
+    /* ----- cek versi GitHub + tawarkan pemasangan (v1.74) ----- */
+    async function ghCheck(){
+      var repo=ghNorm((ghStore().repo)||"");
+      var inp=document.getElementById("npbGhRepo");
+      if(inp){var iv=ghNorm(inp.value);if(iv)repo=iv;}
+      if(!repo){render('Isi alamat repo GitHub dulu (mis. https://github.com/USER/Bli).');return;}
+      var o=ghStore();o.repo=repo;ghSave(o);
+      render("Memeriksa versi di repo "+repo+" ...");
+      try{
+[BARU]
+965
+    /* ----- cek versi GitHub + tawarkan pemasangan (v1.74) ----- */
+    async function ghCheck(){
+      /* v2.9: repo TERSIMPAN admin SELALU menang (host memakainya juga
+         pada update/check + download); kotak isian hanya dipakai admin
+         yang BELUM memasang link tersimpan. Operator mengikuti link
+         admin — tidak bisa mengetik link sendiri. */
+      var repo=await ghRepoSaved();
+      if(!repo){
+        var sGh=npbSess(),adminGh=!!(sGh&&sGh.r==="admin");
+        var inp=document.getElementById("npbGhRepo");
+        if(adminGh&&inp){var iv=ghNorm(inp.value);if(iv)repo=iv;}
+        if(!repo){render(adminGh?'Isi alamat repo GitHub dulu (mis. https://github.com/USER/REPO) \u2014 atau buka tombol PENGATURAN untuk memasang link permanen.':'Link pembaruan belum dipasang oleh ADMIN \u2014 hubungi admin Anda.');return;}
+        var o=ghStore();o.repo=repo;ghSave(o);
+      }
+      render("Memeriksa versi di repo "+repo+" ...");
+      try{
+[AKHIR]
