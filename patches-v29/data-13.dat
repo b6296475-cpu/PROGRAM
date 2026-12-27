@@ -1,0 +1,103 @@
+[JALUR]
+src/api.rs
+[LABEL]
+endpoint update/repo + update/repo-set
+[LAMA]
+585
+        Ok(c) => Reply::ok_json(serde_json::to_value(c).unwrap_or(json!({}))),
+        Err(e) => {
+            state.log_line("info", &format!("Cek pembaruan repo gagal: {}", e));
+            Reply::Json(400, json!({ "ok": false, "error": e, "code": "InvalidParametersError" }))
+        }
+    }
+}
+
+/// POST /api/otp/status — keadaan fitur persetujuan Telegram (untuk
+/// tampilan menu AKUN + polling panel persetujuan). Token bot TIDAK
+/// pernah dibalas utuh — hanya versi tertutupnya. v1.87: memuat juga
+/// `status` permintaan aktif ("pending" | "approved" | "rejected" | null)
+[BARU]
+3361
+        Ok(c) => Reply::ok_json(serde_json::to_value(c).unwrap_or(json!({}))),
+        Err(e) => {
+            state.log_line("info", &format!("Cek pembaruan repo gagal: {}", e));
+            Reply::Json(400, json!({ "ok": false, "error": e, "code": "InvalidParametersError" }))
+        }
+    }
+}
+
+/// POST /api/update/repo — baca LINK SUMBER PEMBARUAN GitHub yang dipasang
+/// ADMIN (v2.9). Boleh dibaca semua pengguna (token dicek di server.rs):
+/// operator memang harus bisa melihat link yang dipasang admin untuk cek /
+/// pasang pembaruan — tetapi TIDAK BISA mengubahnya (repo-set hanya admin)
+/// dan host selalu memakai repo tersimpan ini (gh_repo_effective).
+fn api_update_repo(state: &AppState) -> Reply {
+    let repo = state.cfg.lock().unwrap().gh_repo.trim().to_string();
+    Reply::ok_json(json!({ "repo": repo }))
+}
+
+/// POST /api/update/repo-set {repo, role} — pasang / hapus LINK SUMBER
+/// PEMBARUAN GitHub (v2.9). HANYA ADMIN (sesi login role "admin", tombol
+/// PENGATURAN di menu akun) — permintaan lain ditolak 403 AdminOnly (pola
+/// /api/otp/config). Repo dinormalisasi (menerima https://github.com/USER/
+/// REPO, USER/REPO.git, dsb.); string kosong = hapus link tersimpan.
+/// Tersimpan permanen di config.json (folder data aplikasi) sehingga semua
+/// pengguna aplikasi di komputer ini mengikuti link yang dipasang admin.
+fn api_update_repo_set(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct RepoBody {
+        #[serde(default)]
+        repo: String,
+        #[serde(default)]
+        role: String,
+    }
+    let b: RepoBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    if !b.role.trim().eq_ignore_ascii_case("admin") {
+        state.log_line(
+            "warn",
+            "Pemasangan link pembaruan DITOLAK: hanya ADMIN yang boleh (tombol PENGATURAN)",
+        );
+        return err_reply(&ApiError {
+            status: 403,
+            code: "AdminOnly",
+            message: "Link pembaruan GitHub hanya dapat dipasang oleh ADMIN \u{2014} lewat tombol \
+                     PENGATURAN di menu akun (khusus admin)."
+                .into(),
+        });
+    }
+    let minta = b.repo.trim();
+    if minta.is_empty() {
+        state.set_gh_repo("");
+        state.log_line(
+            "info",
+            "Link pembaruan GitHub dihapus admin \u{2014} aplikasi kembali tanpa link tersimpan",
+        );
+        return Reply::ok_json(json!({ "repo": "" }));
+    }
+    let repo = match update::normalize_repo(minta) {
+        Some(r) => r,
+        None => {
+            return err_reply(&ApiError::bad_request(
+                "Alamat repo GitHub tidak dikenali \u{2014} tulis bentuk https://github.com/USER/REPO atau USER/REPO (repo PUBLIC).",
+            ))
+        }
+    };
+    state.set_gh_repo(&repo);
+    state.log_line(
+        "info",
+        &format!(
+            "Link pembaruan GitHub dipasang admin: {} \u{2014} semua pengguna mengikuti link ini",
+            repo
+        ),
+    );
+    Reply::ok_json(json!({ "repo": repo }))
+}
+
+/// POST /api/otp/status — keadaan fitur persetujuan Telegram (untuk
+/// tampilan menu AKUN + polling panel persetujuan). Token bot TIDAK
+/// pernah dibalas utuh — hanya versi tertutupnya. v1.87: memuat juga
+/// `status` permintaan aktif ("pending" | "approved" | "rejected" | null)
+[AKHIR]
