@@ -1,0 +1,79 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #18
+[LAMA]
+337
+      }
+      if (nImp) sum = "✓ " + nImp + " slot diperbarui: " + namaImp.join(", ") + (moveOn ? " · " + nMove + " file dipindah ke BACKUP" : "");
+      else sum = "Tidak ada file baru — file lama di slot tetap dipakai." + (nBaru ? " (" + nBaru + " file masih baru, dilewati)" : "");
+      autoSay([sum].concat(lines).join("\n");
+[BARU]
+529
+      }
+      if (nImp) sum = "✓ " + nImp + " slot diperbarui: " + namaImp.join(", ") + (moveOn ? " · " + nMove + " file dipindah ke BACKUP" : "");
+      else if (manual) sum = "Tidak ada file yang cocok di folder sumber." + (nBaru ? " (" + nBaru + " file dilewati — baru saja ditulis; tunggu ±2 detik lalu AMBIL SEKARANG lagi.)" : "");
+      else sum = "Tidak ada file baru — file lama di slot tetap dipakai." + (nBaru ? " (" + nBaru + " file masih baru, dilewati)" : "");
+      autoSay([sum].concat(lines).join("\n");
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #19
+[LAMA]
+78
+      return;
+    }
+    await autoRun(why);
+  }
+  async function autoBoot() {
+[BARU]
+89
+      return;
+    }
+    await autoRun(why, !!gesture);
+  }
+  async function autoBoot() {
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #20
+[LAMA]
+139
+    await sput("autoSrc", { h: d, name: autoName, t: Date.now() });
+    autoUi();
+    await autoRun("pilih");
+  }
+  (function initAuto() {
+[BARU]
+228
+    await sput("autoSrc", { h: d, name: autoName, t: Date.now() });
+    autoUi();
+    await autoRun("pilih", true); /* v2.9: pemilihan folder = tekanan manual: ambil SEMUA yang cocok SEKALI TEKAN */
+  }
+  (function initAuto() {
+[AKHIR]
+[JALUR]
+src/api.rs
+[LABEL]
+kepala api.rs: catatan v2.9
+[LAMA]
+169
+//        (juga dinyalakan otomatis saat deteksi baru menemukan alat
+//        yang belum terpasang).
+// Semua endpoint (kecuali ping & focus) dicek token X-NPB-Token.
+
+[BARU]
+533
+//        (juga dinyalakan otomatis saat deteksi baru menemukan alat
+//        yang belum terpasang).
+//   v2.9: POST /api/update/repo (baca link pembaruan GitHub tersimpan —
+//        semua pengguna; operator hanya mengikuti) + POST
+//        /api/update/repo-set {repo, role} — pasang/hapus link HANYA
+//        ADMIN (403 AdminOnly seperti otp/config); update/check +
+//        update/download kini memaksa repo TERSIMPAN admin
+//        (gh_repo_effective).
+// Semua endpoint (kecuali ping & focus) dicek token X-NPB-Token.
+
+[AKHIR]
