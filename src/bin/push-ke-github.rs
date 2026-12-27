@@ -131,7 +131,7 @@ fn main() {
     println!();
     println!("  1. Buka https://github.com/new");
     println!("  2. Nama repo bebas, misalnya: Bli");
-    println!("     Boleh juga repo yang sudah ada, mis. DSA -");
+    println!("     Boleh juga repo yang sudah ada, mis. PROGRAM -");
     println!("     isi lamanya akan ditimpa isi folder ini");
     println!("  3. Pilih PUBLIC agar build otomatis via Actions");
     println!("     berjalan dan aplikasi bisa mengambil pembaruan");
