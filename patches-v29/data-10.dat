@@ -1,0 +1,74 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #15
+[LAMA]
+233
+    } catch (e) { return "gagal: " + errMsg(e); }
+  }
+  async function autoRun(why) {
+    if (autoBusy || !autoH) return;
+    var H = autoH; /* folder yang dipakai sepanjang proses ini; diganti/dilepas di tengah jalan -> berhenti */
+[BARU]
+241
+    } catch (e) { return "gagal: " + errMsg(e); }
+  }
+  async function autoRun(why, manual) {
+    if (autoBusy || !autoH) return;
+    var H = autoH; /* folder yang dipakai sepanjang proses ini; diganti/dilepas di tengah jalan -> berhenti */
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #16
+[LAMA]
+257
+    try {
+      var moveOn = !!autoCfg.move;
+      autoSay("Memeriksa folder sumber…");
+      var rs = await autoWaitRoot(autoNum(window.__npbAutoWaitMs, 90000));
+      if (rs === "wait" || rs === "denied" || ((rs === "ro" || rs === "none") && moveOn)) {
+[BARU]
+703
+    try {
+      var moveOn = !!autoCfg.move;
+      autoSay(manual ? "Mengambil SEMUA file yang cocok dari folder sumber…" : "Memeriksa folder sumber…");
+      /* v2.9: tekanan manual = ada gerakan pengguna — minta izin folder data
+         LANGSUNG sekali di awal; dulu state "wait" hanya menampilkan "klik di
+         mana saja untuk mencoba lagi" (salah satu alasan harus menekan
+         berkali-kali). Pengambilan otomatis tetap menunggu diam-diam. */
+      if (manual) { try { await autoRootState(true); } catch (ePerm) {} }
+      var rs = await autoWaitRoot(autoNum(window.__npbAutoWaitMs, 90000));
+      if (rs === "wait" || rs === "denied" || ((rs === "ro" || rs === "none") && moveOn)) {
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #17
+[LAMA]
+441
+        if (H !== autoH) { lines.push("Dihentikan — folder sumber diganti/dilepas."); break; }
+        try {
+          var sel = autoSelect(s, items);
+          nBaru += sel.baru;
+          if (!sel.pick.length) continue;
+          if (!autoIsNewer(await slotRec(s.key), sel.pick)) continue; /* tidak ada yang lebih baru: slot lama tetap dipakai */
+          var big = false, cp = [];
+          for (var j = 0; j < sel.pick.length; j++) {
+[BARU]
+899
+        if (H !== autoH) { lines.push("Dihentikan — folder sumber diganti/dilepas."); break; }
+        try {
+          var sel = autoSelect(s, items, manual);
+          nBaru += sel.baru;
+          if (!sel.pick.length) continue;
+          /* v2.9: tekanan MANUAL (AMBIL SEKARANG) SELALU memasang file yang ada
+             di folder — syarat "lebih baru dari isi slot" dihapus untuk manual
+             (file salinan yang membawa waktu-ubah LAMA tidak pernah terambil
+             meski ditekan berkali-kali; nama/ukuran beda = file beda, saveSlot
+             tetap melewatkan file yang benar-benar identik). Otomatis saat
+             dibuka tetap konservatif. */
+          if (!manual && !autoIsNewer(await slotRec(s.key), sel.pick)) continue; /* tidak ada yang lebih baru: slot lama tetap dipakai */
+          var big = false, cp = [];
+          for (var j = 0; j < sel.pick.length; j++) {
+[AKHIR]
