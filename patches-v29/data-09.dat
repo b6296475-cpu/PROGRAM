@@ -1,0 +1,67 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #12
+[LAMA]
+193
+    var p = "prompt";
+    try { p = await r.queryPermission({ mode: "readwrite" }); } catch (e2) { p = "denied"; }
+    return p === "granted" ? "ok" : (p === "denied" ? "denied" : "wait");
+  }
+[BARU]
+373
+    var p = "prompt";
+    try { p = await r.queryPermission({ mode: "readwrite" }); } catch (e2) { p = "denied"; }
+    if (p === "prompt" && minta) {
+      try { var rqD = r.requestPermission({ mode: "readwrite" }); rqD.catch(function () {}); p = await rqD; } catch (eM) { p = "prompt"; }
+    }
+    return p === "granted" ? "ok" : (p === "denied" ? "denied" : "wait");
+  }
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #13
+[LAMA]
+545
+  function autoDay(t) { var d = new Date(t || 0); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+  function autoByName(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); }
+  /* pilih file terbaru per slot (slot multi: semua file di HARI yang sama dengan yang terbaru); kosong/<1 menit dilewati */
+  function autoSelect(s, items) {
+    var now = Date.now(), settle = autoNum(window.__npbAutoSettleMs, 60000), ok = [], baru = 0;
+    items.forEach(function (it) {
+      if (!(it.size > 0)) return;
+[BARU]
+992
+  function autoDay(t) { var d = new Date(t || 0); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+  function autoByName(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); }
+  /* pilih file terbaru per slot (slot multi: semua file di HARI yang sama dengan yang terbaru); kosong/<1 menit dilewati.
+     v2.9: MANUAL (AMBIL SEKARANG / pilih folder / klik-lanjut) = ambil SEMUA file
+     yang cocok SEKALI TEKAN — jeda "file masih baru" dipendekkan 60 dtk -> 1,5 dtk
+     (hanya file yang BENAR-BENAR sedang ditulis yang dilewati) dan slot multi
+     mengambil file SEMUA HARI (bukan sehari saja). Otomatis saat dibuka tetap
+     konservatif (60 dtk + sehari saja) seperti v2.1. */
+  function autoSelect(s, items, manual) {
+    var now = Date.now(), settle = manual ? autoNum(window.__npbAutoSettleMsManual, 1500) : autoNum(window.__npbAutoSettleMs, 60000), ok = [], baru = 0;
+    items.forEach(function (it) {
+      if (!(it.size > 0)) return;
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #14
+[LAMA]
+325
+    ok.sort(function (a, b) { return (b.mtime - a.mtime) || ((a.depth || 0) - (b.depth || 0)) || autoByName(a, b); });
+    var pick = [ok[0]];
+    if (s.multi) { var d0 = autoDay(ok[0].mtime); pick = ok.filter(function (it) { return autoDay(it.mtime) === d0; }).sort(autoByName); }
+    return { pick: pick, baru: baru };
+  }
+[BARU]
+347
+    ok.sort(function (a, b) { return (b.mtime - a.mtime) || ((a.depth || 0) - (b.depth || 0)) || autoByName(a, b); });
+    var pick = [ok[0]];
+    if (s.multi) pick = manual ? ok.slice().sort(autoByName) : ok.filter(function (it) { return autoDay(it.mtime) === autoDay(ok[0].mtime); }).sort(autoByName);
+    return { pick: pick, baru: baru };
+  }
+[AKHIR]
