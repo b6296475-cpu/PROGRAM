@@ -1,0 +1,24 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v2.9 #3
+[LAMA]
+293
+    sBox.id="npbSBox";
+    sBox.innerHTML="<div class='c'>"+
+      "<h3>PENGATURAN \u2014 Persetujuan Telegram</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN.</div>"+
+      "<div id='npbOtpBox'></div>"+
+      "<h3 style='margin-top:16px'>HAPUS CACHE</h3>"+
+[BARU]
+773
+    sBox.id="npbSBox";
+    sBox.innerHTML="<div class='c'>"+
+      "<h3>PENGATURAN \u2014 Sumber Pembaruan (GitHub)</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Link repo GitHub yang dipakai aplikasi untuk mencari pembaruan \u2014 tersimpan permanen di config aplikasi (folder data); operator hanya mengikuti link ini.</div>"+
+      "<div id='npbGhBox'></div>"+
+      "<h3 style='margin-top:16px'>Persetujuan Telegram (Token Bot &amp; Chat ID)</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Token bot + chat id tersimpan permanen di config aplikasi \u2014 operator tidak bisa memasukkannya sendiri.</div>"+
+      "<div id='npbOtpBox'></div>"+
+      "<h3 style='margin-top:16px'>HAPUS CACHE</h3>"+
+[AKHIR]
