@@ -1,0 +1,57 @@
+[JALUR]
+Cargo.toml
+[LABEL]
+versi 2.9.0
+[LAMA]
+136
+[package]
+name = "bli"
+version = "2.8.0"
+edition = "2021"
+description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
+[BARU]
+136
+[package]
+name = "bli"
+version = "2.9.0"
+edition = "2021"
+description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
+[AKHIR]
+[JALUR]
+Cargo.lock
+[LABEL]
+versi bli 2.9.0
+[LAMA]
+71
+[[package]]
+name = "bli"
+version = "2.8.0"
+dependencies = [
+ "flate2",
+[BARU]
+71
+[[package]]
+name = "bli"
+version = "2.9.0"
+dependencies = [
+ "flate2",
+[AKHIR]
+[JALUR]
+README.md
+[LABEL]
+alur pembaruan v2.9
+[LAMA]
+1212
+Keduanya ditulis CI **dalam satu komit yang sama**, sehingga nomor versi dan isi paket selalu sinkron.
+
+Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan otomatis dari repo GitHub** → isi alamat repo → **CEK PEMBARUAN GITHUB**. Aplikasi membaca `dist/VERSION.txt` dari repo, membandingkan dengan versi aktif, lalu **host** (bukan halaman web) yang mengunduh `dist/Bli-update.zip`: host mengunci commit SHA terbaru lewat `api.github.com` (tanpa cache CDN), mengambil `VERSION.txt` + `Bli-update.zip` **dari commit yang sama**, memvalidasi versi di dalam zip, baru menulisnya ke folder `update\`, lalu memasangnya lewat mekanisme pembaruan menyeluruh yang sudah ada (cadangan + rollback + pembatas cadangan tetap berjalan). Repo harus **PUBLIC**.
+
+Sejak **v1.98** pemeriksaan berjalan **OTOMATIS saat aplikasi dibuka** — bila alamat repo pernah disimpan, aplikasi memeriksa diam-diam (paling sering tiap 12 jam) lewat endpoint host `update/check` (SHA-pinned, tanpa mengunduh paket); ada versi baru → notif kecil **"PEMBARUAN v… TERSEDIA"** muncul di pojok kanan-bawah, klik untuk membuka jendela pembaruan. Tidak ada versi baru / jaringan gagal → tidak ada yang tampil.
+[BARU]
+1504
+Keduanya ditulis CI **dalam satu komit yang sama**, sehingga nomor versi dan isi paket selalu sinkron.
+
+Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan otomatis dari repo GitHub** → **CEK PEMBARUAN GITHUB**. Sejak **v2.9** alamat repo **dipasang oleh ADMIN sekali** lewat jendela **PENGATURAN** (menu akun) → *Sumber Pembaruan (GitHub)* — tersimpan permanen di `config.json` dan dipakai semua pengguna; operator hanya melihat link yang dipasang admin (tanpa kotak isian) dan host menolak repo lain pada cek/unduhan. Aplikasi membaca `dist/VERSION.txt` dari repo, membandingkan dengan versi aktif, lalu **host** (bukan halaman web) yang mengunduh `dist/Bli-update.zip`: host mengunci commit SHA terbaru lewat `api.github.com` (tanpa cache CDN), mengambil `VERSION.txt` + `Bli-update.zip` **dari commit yang sama**, memvalidasi versi di dalam zip, baru menulisnya ke folder `update\`, lalu memasangnya lewat mekanisme pembaruan menyeluruh yang sudah ada (cadangan + rollback + pembatas cadangan tetap berjalan). Repo harus **PUBLIC**.
+
+Sejak **v1.98** pemeriksaan berjalan **OTOMATIS saat aplikasi dibuka** — bila alamat repo pernah disimpan, aplikasi memeriksa diam-diam (paling sering tiap 12 jam) lewat endpoint host `update/check` (SHA-pinned, tanpa mengunduh paket); ada versi baru → notif kecil **"PEMBARUAN v… TERSEDIA"** muncul di pojok kanan-bawah, klik untuk membuka jendela pembaruan. Tidak ada versi baru / jaringan gagal → tidak ada yang tampil.
+[AKHIR]
