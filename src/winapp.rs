@@ -131,15 +131,25 @@ pub fn run() {
     // senyap, baru periksa ulang (permintaan: "pada saat deteksi ada yang
     // belum terpasang program otomatis memasangnya" — mencegah
     // program korup/error saat dijalankan).
+    // v2.92: DUA TAHAP — senyap dulu; bila butuh hak Administrator, jendela
+    // PERSETUJUAN (UAC) + jendela penginstal standar Microsoft dibuka
+    // ("seperti install biasa" — klik YA lalu ikuti sampai selesai), agar
+    // pemasangan benar-benar berhasil alih-alih gagal senyap (galat 740).
     if webview_version().is_err() {
         info_box(
             "Microsoft Edge WebView2 Runtime belum terpasang di komputer ini.\n\n\
              Aplikasi Bli akan MEMASANGNYA OTOMATIS sekarang: penginstal resmi \
-             Microsoft diunduh lalu dipasang dengan mode senyap. Butuh beberapa \
-             menit tergantung koneksi internet.\n\nTekan OK untuk mulai...",
+             Microsoft diunduh, dipasang senyap; bila butuh hak Administrator, \
+             jendela persetujuan + jendela penginstal standar akan terbuka \
+             (klik \u{201c}Ya\u{201d} lalu ikuti sampai selesai). Butuh beberapa menit \
+             tergantung koneksi internet.\n\nTekan OK untuk mulai...",
         );
-        state.log_line("warn", "WebView2 Runtime tidak ditemukan — pemasangan OTOMATIS dimulai (v1.87)");
-        match crate::deteksi::pasang_webview2() {
+        state.log_line(
+            "warn",
+            "WebView2 Runtime tidak ditemukan — pemasangan OTOMATIS dimulai \
+             (v1.87; v2.92: senyap dulu, bila butuh admin penginstal dibuka TERLIHAT)",
+        );
+        match crate::deteksi::pasang_webview2(false) {
             Ok(()) => {}
             Err(e) => {
                 state.log_line(
