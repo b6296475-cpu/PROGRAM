@@ -79,8 +79,13 @@ fn uji_jembatan_host() {
         .as_array()
         .map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
         .unwrap_or_default();
+    // v2.91: durasi runtime dinormalisasi dulu — log golden berisi durasi
+    // mesin pembangkitnya (0.0s/0.0 detik) sedangkan mesin yang jalan bisa
+    // 0.1 detik lebih lambat tanpa keluaran berubah (flaky CI).
+    let host_norm: Vec<String> = host_log.iter().map(|s| bli::jsutil::norm_durasi(s)).collect();
+    let gold_norm: Vec<String> = golden_log.iter().map(|s| bli::jsutil::norm_durasi(s)).collect();
     pf.cek(
-        host_log == golden_log,
+        host_norm == gold_norm,
         &format!("KksoHost: log replay identik ({} baris)", host_log.len()),
         "KksoHost: log beda dari golden",
     );
@@ -136,8 +141,11 @@ fn uji_jembatan_host() {
         .as_array()
         .map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
         .unwrap_or_default();
+    // v2.91: durasi runtime dinormalisasi dulu (sama seperti KksoHost).
+    let host_norm: Vec<String> = host_log.iter().map(|s| bli::jsutil::norm_durasi(s)).collect();
+    let gold_norm: Vec<String> = golden_log.iter().map(|s| bli::jsutil::norm_durasi(s)).collect();
     pf.cek(
-        host_log == golden_log,
+        host_norm == gold_norm,
         &format!("ExpdateHost: log identik ({} baris)", host_log.len()),
         "ExpdateHost: log beda dari golden",
     );

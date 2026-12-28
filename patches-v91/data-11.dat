@@ -1,0 +1,26 @@
+[JALUR]
+src/bin/gen-golden.rs
+[LABEL]
+fn norm_log (durasi ternormalisasi)
+[LAMA]
+64
+fn canon(v: &Value) -> String {
+    bli::jsutil::canon_json(v)
+}[BARU]
+484
+fn canon(v: &Value) -> String {
+    bli::jsutil::canon_json(v)
+}
+
+/// v2.91: salinan array log dengan durasi runtime ternormalisasi
+/// (bli::jsutil::norm_durasi per baris) — dipakai perbandingan golden.
+fn norm_log(v: &Value) -> Value {
+    match v.as_array() {
+        Some(a) => Value::Array(
+            a.iter()
+                .map(|x| Value::String(bli::jsutil::norm_durasi(x.as_str().unwrap_or(""))))
+                .collect(),
+        ),
+        None => v.clone(),
+    }
+}[AKHIR]

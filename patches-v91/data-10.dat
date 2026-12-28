@@ -1,0 +1,18 @@
+[JALUR]
+.gitattributes
+[LABEL]
+rule LF untuk payload patches-v91
+[LAMA]
+30
+patches-v29/*.dat text eol=lf
+[BARU]
+382
+patches-v29/*.dat text eol=lf
+
+# v2.91: payload patch v2.91 wajib LF — bug yang sama seperti run #76
+# v2.9.1 di atas: checkout Windows mengubah patches-v91/data-*.dat jadi
+# CRLF sehingga parser terapkan-v91 menerima "[JALUR]\r" dan job
+# build-windows gugur. Parser v91 juga menormalisasi CRLF->LF sebagai
+# jaring pengaman (lihat muat_suntingan).
+patches-v91/*.dat text eol=lf
+[AKHIR]

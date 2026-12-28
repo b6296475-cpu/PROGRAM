@@ -128,6 +128,19 @@ fn canon(v: &Value) -> String {
     bli::jsutil::canon_json(v)
 }
 
+/// v2.91: salinan array log dengan durasi runtime ternormalisasi
+/// (bli::jsutil::norm_durasi per baris) — dipakai perbandingan golden.
+fn norm_log(v: &Value) -> Value {
+    match v.as_array() {
+        Some(a) => Value::Array(
+            a.iter()
+                .map(|x| Value::String(bli::jsutil::norm_durasi(x.as_str().unwrap_or(""))))
+                .collect(),
+        ),
+        None => v.clone(),
+    }
+}
+
 /* ================= skenario KKSO ================= */
 
 const K_TGL: &str = "13/11/2025";
@@ -831,10 +844,13 @@ fn cocok(hasil: &Value, emas: &Value) -> Result<(), String> {
             &b[i.saturating_sub(40)..(i + 60).min(b.len())]
         ));
     }
-    // 2. log
+    // 2. log — v2.91: DURASI RUNTIME DINORMALISASI dulu sebelum dibandingkan
+    //    (runner CI bisa "0.1 detik" saat golden dibangkitkan di mesin
+    //    "0.0 detik" — keluaran mesin identik tapi log berdurasi goyah
+    //    lintas mesin; norm_durasi menandai angka durasi jadi 'N').
     let log_a = hasil["log"].clone();
     let log_b = emas["log"].clone();
-    if canon(&log_a) != canon(&log_b) {
+    if canon(&norm_log(&log_a)) != canon(&norm_log(&log_b)) {
         return Err(format!("log beda: rust={} vs golden={}", log_a, log_b));
     }
     // 3. result / error

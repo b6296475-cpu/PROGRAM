@@ -1,0 +1,34 @@
+[JALUR]
+src/bin/terapkan-v91.rs
+[LABEL]
+parser v91: normalisasi CRLF payload (jaring pengaman)
+[LAMA]
+377
+    let mut suntingan: Vec<Sunting> = Vec::new();
+    for p in &berkas {
+        let isi = std::fs::read_to_string(p)
+            .unwrap_or_else(|e| panic!("terapkan-v91: GAGAL membaca {}: {}", p.display(), e));
+        let v = parse_berkas(&isi);
+        println!("terapkan-v91: {} suntingan dari {}", v.len(), p.display());
+        suntingan.extend(v);
+    }
+    suntingan
+}[BARU]
+844
+    let mut suntingan: Vec<Sunting> = Vec::new();
+    for p in &berkas {
+        // v2.91.1: normalisasi CRLF->LF payload SEBELUM parse — panjang
+        // byte [LAMA]/[BARU] dihitung atas teks LF. Jaring pengaman yang
+        // sama dengan terapkan-v29 (v2.9.1): .gitattributes "eol=lf"
+        // mencegah konversi checkout, tapi berkas bisa tetap ber-CRLF
+        // bila ditulis/diunggah dari Windows tanpa atribut — tanpa ini
+        // parser menerima "[JALUR]\r" dan gugur di runner Windows.
+        let isi = std::fs::read_to_string(p)
+            .unwrap_or_else(|e| panic!("terapkan-v91: GAGAL membaca {}: {}", p.display(), e))
+            .replace("\r\n", "\n");
+        let v = parse_berkas(&isi);
+        println!("terapkan-v91: {} suntingan dari {}", v.len(), p.display());
+        suntingan.extend(v);
+    }
+    suntingan
+}[AKHIR]

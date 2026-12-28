@@ -1,0 +1,65 @@
+[JALUR]
+src/jsutil.rs
+[LABEL]
+norm_durasi: normalisasi durasi runtime di baris log
+[LAMA]
+125
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/* ---------------- whitespace ala JS (\s + trim) ---------------- */[BARU]
+1966
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/// v2.91 — normalisasi DURASI RUNTIME di satu baris log: run digit
+/// (dengan titik desimal) yang LANGSUNG diikuti " detik" atau "s)"
+/// ditandai 'N' (mis. "✅ Proses selesai dalam 0.1 detik!" ->
+/// "... dalam N detik!", "(0.0s)" -> "(Ns)", "(timeout 5s)" ->
+/// "(timeout Ns)"). Dipakai gen-golden & uji jembatan host saat
+/// membandingkan log golden: durasi runtime memang bervariasi antar
+/// mesin (runner CI bisa 0.1 dtk saat mesin pembangkit golden 0.0 dtk)
+/// — tanpa normalisasi ini CI goyah padahal keluaran mesin identik.
+/// Angka lain (tanggal, jumlah PLU, langkah, minor01..31) TIDAK
+/// disentuh karena tidak diikuti " detik"/"s)".
+pub fn norm_durasi(s: &str) -> String {
+    let b = s.as_bytes();
+    let n = b.len();
+    let mut out = String::with_capacity(n);
+    let mut i = 0;
+    while i < n {
+        if b[i].is_ascii_digit() {
+            // run digit(.digit)* — batas byte aman (semua ASCII)
+            let mut j = i;
+            let mut titik = false;
+            while j < n
+                && (b[j].is_ascii_digit()
+                    || (b[j] == b'.' && !titik && j + 1 < n && b[j + 1].is_ascii_digit()))
+            {
+                if b[j] == b'.' {
+                    titik = true;
+                }
+                j += 1;
+            }
+            let durasi = s[j..].starts_with(" detik") || s[j..].starts_with('s');
+            if durasi {
+                out.push('N');
+            } else {
+                out.push_str(&s[i..j]);
+            }
+            i = j;
+        } else {
+            // run non-digit (batas char UTF-8 aman: berhenti di byte
+            // digit ASCII berikutnya)
+            let mut k = i;
+            while k < n && !b[k].is_ascii_digit() {
+                k += 1;
+            }
+            out.push_str(&s[i..k]);
+            i = k;
+        }
+    }
+    out
+}
+
+/* ---------------- whitespace ala JS (\s + trim) ---------------- */[AKHIR]

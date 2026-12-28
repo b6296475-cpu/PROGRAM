@@ -1,0 +1,30 @@
+[JALUR]
+tests/bridge_host.rs
+[LABEL]
+KksoHost: log dibandingkan dengan durasi ternormalisasi
+[LAMA]
+343
+    let host_log: Vec<String> = j["log"]
+        .as_array()
+        .map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
+        .unwrap_or_default();
+    pf.cek(
+        host_log == golden_log,
+        &format!("KksoHost: log replay identik ({} baris)", host_log.len()),
+        "KksoHost: log beda dari golden",
+    );[BARU]
+757
+    let host_log: Vec<String> = j["log"]
+        .as_array()
+        .map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
+        .unwrap_or_default();
+    // v2.91: durasi runtime dinormalisasi dulu — log golden berisi durasi
+    // mesin pembangkitnya (0.0s/0.0 detik) sedangkan mesin yang jalan bisa
+    // 0.1 detik lebih lambat tanpa keluaran berubah (flaky CI).
+    let host_norm: Vec<String> = host_log.iter().map(|s| bli::jsutil::norm_durasi(s)).collect();
+    let gold_norm: Vec<String> = golden_log.iter().map(|s| bli::jsutil::norm_durasi(s)).collect();
+    pf.cek(
+        host_norm == gold_norm,
+        &format!("KksoHost: log replay identik ({} baris)", host_log.len()),
+        "KksoHost: log beda dari golden",
+    );[AKHIR]

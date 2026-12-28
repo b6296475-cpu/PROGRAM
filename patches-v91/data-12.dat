@@ -1,0 +1,22 @@
+[JALUR]
+src/bin/gen-golden.rs
+[LABEL]
+perbandingan log golden memakai norm_log
+[LAMA]
+211
+    // 2. log
+    let log_a = hasil["log"].clone();
+    let log_b = emas["log"].clone();
+    if canon(&log_a) != canon(&log_b) {
+        return Err(format!("log beda: rust={} vs golden={}", log_a, log_b));
+    }[BARU]
+514
+    // 2. log — v2.91: DURASI RUNTIME DINORMALISASI dulu sebelum dibandingkan
+    //    (runner CI bisa "0.1 detik" saat golden dibangkitkan di mesin
+    //    "0.0 detik" — keluaran mesin identik tapi log berdurasi goyah
+    //    lintas mesin; norm_durasi menandai angka durasi jadi 'N').
+    let log_a = hasil["log"].clone();
+    let log_b = emas["log"].clone();
+    if canon(&norm_log(&log_a)) != canon(&norm_log(&log_b)) {
+        return Err(format!("log beda: rust={} vs golden={}", log_a, log_b));
+    }[AKHIR]
