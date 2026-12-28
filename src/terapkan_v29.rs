@@ -166,7 +166,20 @@ pub fn jalankan() {
             continue;
         }
         let n = isi.matches(s.lama.as_str()).count();
-        if n != 1 {
+        if n == 0 {
+            // v2.91: jangkar TIDAK ketemu = suntingan sudah TERGANTIKAN versi
+            // lebih baru (mis. meta npb-version sudah v2.91, atau versi
+            // Cargo dinaikkan SETELAH v2.9) — LEWATI dengan peringatan, jangan
+            // exit(2): dipanggil dari dalam apply-bridges & gen-golden
+            // (bli::terapkan_v29::jalankan()) yang harus tetap jalan pada
+            // repo yang sudah lebih baru dari v2.9.
+            println!(
+                "terapkan-v29: lewat  - {} (jangkar tidak ketemu \u{2014} mungkin sudah digantikan suntingan lebih baru)",
+                s.label
+            );
+            continue;
+        }
+        if n > 1 {
             eprintln!(
                 "terapkan-v29: GAGAL - jangkar '{}' di {} ketemu {}x (harus 1x).\n  Repo mungkin sudah berubah - perbarui patches-v29/.",
                 s.label, s.jalur, n
