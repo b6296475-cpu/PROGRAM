@@ -49,10 +49,30 @@ MASTER DC, STOR, TRNH1 (TRNH HARIAN), TRNH2 (TRNH BULANAN).
   konservatif (file < 1 menit dilewati, hanya sehari untuk slot
   multi) agar file yang sedang diekspor tidak terpotong.
   TRNH BULANAN (TRNH2) TIDAK diambil dari folder sumber -
-  upload manual di layar ITEM TIDAK BERGERAK. Opsi "otomatis
-  saat dibuka" mengambil file setiap aplikasi dibuka;
+  sejak v2.93 slot TRNH2 DIISI OTOMATIS (lihat bawah). Opsi
+  "otomatis saat dibuka" mengambil file setiap aplikasi dibuka;
   "pindahkan file asli ke BACKUP" memindahkan aslinya (file
   di subfolder dipindah dari subfoldernya) agar tidak dobel.
+- v2.93 - TRNH BULANAN OTOMATIS (permintaan: "notif update trnh
+  bulanan ... ambil otomatis setiap tanggal 1 ... dari backup
+  pada tanggal 1 bulan sebelumnya ... di folder backup dibuatkan
+  folder trnh bulanan yang membackup file harian trnh setiap
+  tanggal 1"): SETIAP TANGGAL 1 slot TRNH2 (TRNH BULANAN) diisi
+  sendiri dari file TRNH harian yang di-backup pada tanggal 1
+  BULAN SEBELUMNYA, lalu dikirim otomatis ke layar ITEM TIDAK
+  BERGERAK - upload manual bulanan tidak perlu lagi.
+  Caranya: tiap awal bulan (kesempatan pertama aplikasi dibuka,
+  idealnya tanggal 1, setelah pengambilan folder sumber) seluruh
+  isi slot TRNH1 dipotret ke BACKUP\TRNH-BULANAN\<tahun-bulan>\
+  (contoh: BACKUP\TRNH-BULANAN\2026-12\). Bulan berikutnya slot
+  TRNH2 diambil dari snapshot bulan lalu itu. Bulan pertama /
+  bila snapshot bulan lalu belum ada: dicari di backup per-nama-
+  file lama (BACKUP\<nama file TRNH>\<tanggal>\) yang tanggalnya
+  terdekat ke tanggal 1 bulan lalu. Slot TRNH2 yang sudah berisi
+  bulan ini (otomatis/manual) tidak ditimpa. Folder data harus
+  aktif; hapus folder snapshot bulan tertentu untuk memotret
+  ulang. Sumber data tetap hanya menarik file TRNH HARIAN dari
+  folder sumber (inisial TRNH - tidak berubah).
 - Riwayat upload tersimpan di layar (RIWAYAT BACKUP UPLOAD)
   dan lengkapnya di folder data: BACKUP\riwayat_backup.csv
   (bila folder data aktif dan bisa ditulis).

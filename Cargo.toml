@@ -1,9 +1,9 @@
 [package]
 name = "bli"
-# v2.92: DETEKSI — pemasangan pendukung DUA TAHAP: senyap dulu, bila
-# butuh hak admin penginstal resmi dibuka TERLIHAT (UAC + jendela
-# penginstal / cmd rustup) sehingga selalu benar-benar terpasang.
-version = "2.92.0"
+# v2.93: TRNH BULANAN OTOMATIS — slot TRNH2 diisi sendiri setiap tanggal 1
+# dari snapshot BACKUP\TRNH-BULANAN\<bulan lalu> (backup file TRNH harian
+# tanggal 1 bulan sebelumnya); upload manual bulanan tidak perlu lagi.
+version = "2.93.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
