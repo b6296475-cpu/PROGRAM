@@ -1,0 +1,39 @@
+[JALUR]
+src/bin/terapkan-v29.rs
+[LABEL]
+idempoten: jangkar 0x = sudah digantikan (lewat)
+[LAMA]
+331
+        let n = isi.matches(s.lama.as_str()).count();
+        if n != 1 {
+            eprintln!(
+                "terapkan-v29: GAGAL - jangkar '{}' di {} ketemu {}x (harus 1x).\n  Repo mungkin sudah berubah - perbarui patches-v29/.",
+                s.label, s.jalur, n
+            );
+            std::process::exit(2);
+        }
+[BARU]
+1094
+        let n = isi.matches(s.lama.as_str()).count();
+        if n == 0 {
+            // v2.91: jangkar TIDAK ketemu = suntingan sudah TERGANTIKAN versi
+            // lebih baru (mis. versi Cargo dinaikkan patch v2.91 SETELAH
+            // v2.9, atau meta npb-version ditulis ulang langkah sinkronisasi
+            // versi CI) — LEWATI dengan peringatan, jangan gagal, supaya
+            // patcher lama tetap aman dijalankan ulang pada repo yang sudah
+            // lebih baru; suntingan benar-benar terpasang diverifikasi uji
+            // CI (link_flow / update_flow gagal bila suntingan hilang).
+            println!(
+                "terapkan-v29: lewat  - {} (jangkar tidak ketemu — mungkin sudah digantikan suntingan lebih baru)",
+                s.label
+            );
+            continue;
+        }
+        if n > 1 {
+            eprintln!(
+                "terapkan-v29: GAGAL - jangkar '{}' di {} ketemu {}x (harus 1x).\n  Repo mungkin sudah berubah - perbarui patches-v29/.",
+                s.label, s.jalur, n
+            );
+            std::process::exit(2);
+        }
+[AKHIR]

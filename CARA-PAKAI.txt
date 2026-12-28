@@ -45,8 +45,14 @@ baru / internet gagal -> tidak muncul apa pun (tidak mengganggu).
 
 Di aplikasi, untuk mengambil pembaruan LANGSUNG dari repo GitHub:
   1. klik tombol NPB NYELL (pojok kanan atas)
-  2. pada bagian "Pembaruan otomatis dari repo GitHub",
-     isi alamat repo (mis. https://github.com/USER/Bli) - TERSIMPAN
+  2. (SEKALI SAJA, oleh ADMIN - v2.9) pasang alamat repo lewat
+     tombol PENGATURAN (menu akun) -> seksi "Sumber Pembaruan
+     (GitHub)": isi alamat repo (mis. https://github.com/USER/Bli)
+     -> SIMPAN. Link TERSIMPAN PERMANEN di config aplikasi
+     (%LOCALAPPDATA%\Bli\config.json) dan dipakai SEMUA PENGGUNA:
+     operator hanya melihat link yang dipasang admin (tanpa kotak
+     isian) dan tidak bisa memasukkan link sendiri; host juga
+     menolak repo lain saat cek/unduhan.
   3. klik CEK PEMBARUAN GITHUB - aplikasi membaca versi repo
      (dist/VERSION.txt, dikunci commit SHA supaya selalu segar)
      dan membandingkannya dengan versi aktif
@@ -127,10 +133,12 @@ Cara mengaktifkan (SEKALI SAJA, oleh ADMIN):
   2. Kirim pesan apa pun ke bot Anda, lalu ambil CHAT ID Anda dari
      @userinfobot.
   3. Di aplikasi: login sebagai ADMIN -> tombol PENGATURAN (menu akun,
-     kanan atas; tombol ini HANYA muncul untuk admin) -> isi token +
+     kanan atas; tombol ini HANYA muncul untuk admin) -> seksi
+     "Persetujuan Telegram (Token Bot & Chat ID)" -> isi token +
      chat id -> SIMPAN -> UJI KIRIM (cek Telegram Anda, harus ada pesan
-     tes). Tampilan UPDATE+OTP lama sudah dihapus; pengaturan token dan
-     user id Telegram kini hanya terlihat oleh admin.
+     tes). Token + chat id TERSIMPAN PERMANEN di config aplikasi
+     (%LOCALAPPDATA%\Bli\config.json) - operator tidak bisa
+     memasukkannya sendiri; pengaturan hanya terlihat oleh admin.
   4. Selesai. Sejak itu pembaruan oleh operator selalu menunggu tombol
      APPROVE dulu; admin bebas tanpa persetujuan.
 
@@ -299,6 +307,20 @@ SUMBER DATA sekarang 9 slot: slot TRNH lama menjadi TRNH1
 terpasang) dan ada slot TRNH2 (TRNH BULANAN - manual: slot
 ini TIDAK pernah diisi otomatis dari folder sumber; file
 bernama TRNH2 di folder sumber diabaikan).
+
+BARU v2.9 - tombol AMBIL SEKARANG pada FOLDER SUMBER OTOMATIS
+kini mengambil SEMUA file yang cocok SEKALI TEKAN (dulu harus
+ditekan berkali-kali baru semua ter-upload): file yang baru
+saja dibuat langsung diambil, file dengan waktu-ubah lama juga
+diambil, slot MSTXHG mengambil semua hari sekaligus, dan izin
+folder data diminta langsung pada klik. Pengambilan otomatis
+saat aplikasi dibuka tetap hati-hati seperti biasa.
+
+BARU v2.9 - link pembaruan GitHub dipasang ADMIN lewat
+PENGATURAN (menu akun) -> "Sumber Pembaruan (GitHub)"; token
+bot + chat id Telegram juga lewat PENGATURAN. Semuanya
+TERSIMPAN PERMANEN di %LOCALAPPDATA%\Bli\config.json dan
+HANYA admin yang bisa mengubah (operator ditolak host 403).
 
 HAPUS CACHE (BARU v1.94 - khusus ADMIN)
 --------------------------------------

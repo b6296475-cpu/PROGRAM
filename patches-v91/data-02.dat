@@ -1,0 +1,37 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+sumber: tanda centang hijau pengganti tanggal upload
+[LAMA]
+438
+  /* ---------- render layar SUMBER ---------- */
+  function slotRow(s, rec) {
+    var useTxt = (s.use && s.use.length) ? ("\u2192 " + s.use.join(", ")) : "";
+    var info = rec
+      ? '<span class="cpStat" style="color:#7ee7a2">✓ ' + escS(rec.count > 1 ? (rec.count + " file — " + rec.name + " (+" + (rec.count - 1) + " lagi)") : rec.name) +
+        " · " + escS(fmtSize(rec.size)) + " · upload " + escS(fmtWaktu(rec.uploaded)) +
+[BARU]
+1432
+  /* ---------- render layar SUMBER ---------- */
+  /* v2.91 (permintaan: "tanggal upload pada sumber data diganti dengan tanda
+     centang hijau yang akan hilang setelah 1 jam"): TANGGAL UPLOAD pada baris
+     slot TIDAK LAGI ditampilkan — diganti TANDA CENTANG HIJAU yang hanya muncul
+     selama usia upload < 1 jam, lalu hilang sendiri (interval pemangkas ringan
+     di bawah melepasnya tepat waktu TANPA render ulang grid — hemat, tanpa
+     kedip, tampilan tidak melompat). Waktu upload tetap tercatat lengkap di
+     tabel CATATAN (riwayat backup upload) dan tetap dipakai internal oleh
+     pengambilan otomatis. */
+  var TANDA_BARU_MS = 3600000; /* 1 jam */
+  function tandaBaru(iso) {
+    try {
+      var t = new Date(iso).getTime();
+      if (!isFinite(t) || Date.now() - t >= TANDA_BARU_MS) return "";
+      return ' · <span class="frshChk" data-exp="' + (t + TANDA_BARU_MS) + '" style="color:#7ee7a2;font-weight:700" title="Baru diupload — centang hijau ini hilang sendiri 1 jam setelah upload">✓</span>';
+    } catch (e) { return ""; }
+  }
+  function slotRow(s, rec) {
+    var useTxt = (s.use && s.use.length) ? ("\u2192 " + s.use.join(", ")) : "";
+    var info = rec
+      ? '<span class="cpStat" style="color:#7ee7a2">✓ ' + escS(rec.count > 1 ? (rec.count + " file — " + rec.name + " (+" + (rec.count - 1) + " lagi)") : rec.name) +
+        " · " + escS(fmtSize(rec.size)) + tandaBaru(rec.uploaded) +
+[AKHIR]

@@ -929,3 +929,85 @@ fn uji_sumber_auto_pindai_subfolder() {
 
     assert!(ok == 6, "pemeriksaan frontend sumber otomatis v2.1 tidak lengkap ({} / 6)", ok);
 }
+
+#[test]
+fn uji_sumber_ambil_sekali_tekan_v29() {
+    // v2.9: AMBIL SEKARANG (dan pemilihan folder) harus mengambil SEMUA
+    // file yang cocok SEKALI TEKAN — permintaan pemilik: "saat saya pakai
+    // folder sumber otomatis ambil sekarang program tidak langsung
+    // mengambil semua file yang ada di folder, harus ditekan berkali-kali
+    // baru semua ter-upload".
+    let html = bli::frontend::INDEX_HTML;
+
+    let mut ok = 0;
+    let mut cek = |nama: &str, kond: bool| {
+        println!("  {}: {}", nama, if kond { "PASS" } else { "GAGAL" });
+        if kond {
+            ok += 1;
+        }
+    };
+
+    // autoSelect menerima mode manual (tekanan tombol/pilih folder)
+    cek(
+        "autoSelect punya parameter manual",
+        html.contains("function autoSelect(s, items, manual)"),
+    );
+    // jeda 'file masih baru' 60 dtk -> 1,5 dtk pada tekanan manual
+    cek(
+        "settle manual 1,5 detik (bukan 60 dtk)",
+        html.contains("settle = manual ? autoNum(window.__npbAutoSettleMsManual, 1500)"),
+    );
+    // slot multi: manual mengambil file SEMUA hari
+    cek(
+        "slot multi manual = semua file (semua hari)",
+        html.contains("pick = manual ? ok.slice().sort(autoByName)"),
+    );
+    // syarat 'lebih baru dari isi slot' hanya untuk pengambilan otomatis
+    cek(
+        "autoIsNewer dilewati pada tekanan manual",
+        html.contains("if (!manual && !autoIsNewer(await slotRec(s.key), sel.pick)) continue;"),
+    );
+    // tekanan tombol -> autoRun mode manual
+    cek(
+        "autoKick meneruskan mode manual",
+        html.contains("await autoRun(why, !!gesture);"),
+    );
+    // pemilihan folder sumber -> ambil semua sekaligus
+    cek(
+        "autoChoose -> autoRun(\"pilih\", true)",
+        html.contains("await autoRun(\"pilih\", true);"),
+    );
+    // izin folder data diminta LANGSUNG pada tekanan manual
+    cek(
+        "autoRootState minta izin saat manual",
+        html.contains("if (manual) { try { await autoRootState(true); } catch (ePerm) {} }"),
+    );
+
+    // v2.9: link pembaruan GitHub tersimpan admin (operator hanya ikut)
+    cek(
+        "frontend membaca repo tersimpan dari host",
+        html.contains("pj(\"update/repo\")"),
+    );
+    cek(
+        "panel admin memasang link via update/repo-set",
+        html.contains("pj(\"update/repo-set\",{repo:repo,role:\"admin\"})"),
+    );
+    cek(
+        "jendela versi: operator tanpa kotak link",
+        html.contains("Link pembaruan belum dipasang oleh ADMIN"),
+    );
+    cek(
+        "jendela versi: link tersimpan tampil (dipasang ADMIN)",
+        html.contains("Link pembaruan (dipasang ADMIN):"),
+    );
+    cek(
+        "panel PENGATURAN admin memuat seksi link pembaruan",
+        html.contains("id='npbGhBox'"),
+    );
+    cek(
+        "cek otomatis saat dibuka memakai repo tersimpan",
+        html.contains("var repo=await ghRepoSaved();"),
+    );
+
+    assert!(ok == 13, "pemeriksaan frontend v2.9 tidak lengkap ({} / 13)", ok);
+}

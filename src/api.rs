@@ -17,6 +17,12 @@
 //        POST /api/deteksi/pasang — pasang ulang otomatis satu alat
 //        (juga dinyalakan otomatis saat deteksi baru menemukan alat
 //        yang belum terpasang).
+//   v2.9: POST /api/update/repo (baca link pembaruan GitHub tersimpan —
+//        semua pengguna; operator hanya mengikuti) + POST
+//        /api/update/repo-set {repo, role} — pasang/hapus link HANYA
+//        ADMIN (403 AdminOnly seperti otp/config); update/check +
+//        update/download kini memaksa repo TERSIMPAN admin
+//        (gh_repo_effective).
 // Semua endpoint (kecuali ping & focus) dicek token X-NPB-Token.
 
 use crate::paths::{io_err, sanitize_rel_path, ApiError};
@@ -116,6 +122,12 @@ pub fn handle_api(
         // dan tombol CEK PEMBARUAN GITHUB. Jalur SHA-pinned yang sama
         // dengan unduhan sehingga versi tampil selalu segar.
         ("POST", "/api/update/check") => api_update_check(state, body),
+        // v2.9: LINK SUMBER PEMBARUAN GitHub TERSIMPAN admin — baca untuk
+        // semua pengguna (operator hanya mengikuti link yang dipasang
+        // admin; host memaksa repo tersimpan pada check + download) dan
+        // pasang/hapus KHUSUS ADMIN (403 AdminOnly seperti otp/config).
+        ("POST", "/api/update/repo") => api_update_repo(state),
+        ("POST", "/api/update/repo-set") => api_update_repo_set(state, body),
         ("POST", "/api/otp/status") => api_otp_status(state),
         ("POST", "/api/otp/config") => api_otp_config(state, body),
         ("POST", "/api/otp/request") => api_otp_request(state, body),
@@ -551,7 +563,11 @@ fn api_update_download(state: &AppState, body: &[u8]) -> Reply {
         repo: String,
     }
     let b: UnduhBody = parse_body(body).unwrap_or_default();
-    match update::download_update(state, b.repo.trim()) {
+    // v2.9: repo yang dipakai = repo TERSIMPAN admin bila ada (operator
+    // tidak bisa mengunduh paket dari repo lain); bila belum ada yang
+    // tersimpan, pakai repo dari permintaan (perilaku v1.96).
+    let repo = state.gh_repo_effective(&b.repo);
+    match update::download_update(state, &repo) {
         Ok(info) => Reply::ok_json(json!({
             "ok": true,
             "version": info.version,
@@ -579,13 +595,87 @@ fn api_update_check(state: &AppState, body: &[u8]) -> Reply {
         repo: String,
     }
     let b: CheckBody = parse_body(body).unwrap_or_default();
-    match update::cek_pembaruan(state, b.repo.trim()) {
+    // v2.9: repo yang dipakai = repo TERSIMPAN admin bila ada (operator
+    // tidak bisa mengecek repo lain); bila belum ada yang tersimpan, pakai
+    // repo dari permintaan (perilaku v1.98).
+    let repo = state.gh_repo_effective(&b.repo);
+    match update::cek_pembaruan(state, &repo) {
         Ok(c) => Reply::ok_json(serde_json::to_value(c).unwrap_or(json!({}))),
         Err(e) => {
             state.log_line("info", &format!("Cek pembaruan repo gagal: {}", e));
             Reply::Json(400, json!({ "ok": false, "error": e, "code": "InvalidParametersError" }))
         }
     }
+}
+
+/// POST /api/update/repo — baca LINK SUMBER PEMBARUAN GitHub yang dipasang
+/// ADMIN (v2.9). Boleh dibaca semua pengguna (token dicek di server.rs):
+/// operator memang harus bisa melihat link yang dipasang admin untuk cek /
+/// pasang pembaruan — tetapi TIDAK BISA mengubahnya (repo-set hanya admin)
+/// dan host selalu memakai repo tersimpan ini (gh_repo_effective).
+fn api_update_repo(state: &AppState) -> Reply {
+    let repo = state.cfg.lock().unwrap().gh_repo.trim().to_string();
+    Reply::ok_json(json!({ "repo": repo }))
+}
+
+/// POST /api/update/repo-set {repo, role} — pasang / hapus LINK SUMBER
+/// PEMBARUAN GitHub (v2.9). HANYA ADMIN (sesi login role "admin", tombol
+/// PENGATURAN di menu akun) — permintaan lain ditolak 403 AdminOnly (pola
+/// /api/otp/config). Repo dinormalisasi (menerima https://github.com/USER/
+/// REPO, USER/REPO.git, dsb.); string kosong = hapus link tersimpan.
+/// Tersimpan permanen di config.json (folder data aplikasi) sehingga semua
+/// pengguna aplikasi di komputer ini mengikuti link yang dipasang admin.
+fn api_update_repo_set(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct RepoBody {
+        #[serde(default)]
+        repo: String,
+        #[serde(default)]
+        role: String,
+    }
+    let b: RepoBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    if !b.role.trim().eq_ignore_ascii_case("admin") {
+        state.log_line(
+            "warn",
+            "Pemasangan link pembaruan DITOLAK: hanya ADMIN yang boleh (tombol PENGATURAN)",
+        );
+        return err_reply(&ApiError {
+            status: 403,
+            code: "AdminOnly",
+            message: "Link pembaruan GitHub hanya dapat dipasang oleh ADMIN \u{2014} lewat tombol \
+                     PENGATURAN di menu akun (khusus admin)."
+                .into(),
+        });
+    }
+    let minta = b.repo.trim();
+    if minta.is_empty() {
+        state.set_gh_repo("");
+        state.log_line(
+            "info",
+            "Link pembaruan GitHub dihapus admin \u{2014} aplikasi kembali tanpa link tersimpan",
+        );
+        return Reply::ok_json(json!({ "repo": "" }));
+    }
+    let repo = match update::normalize_repo(minta) {
+        Some(r) => r,
+        None => {
+            return err_reply(&ApiError::bad_request(
+                "Alamat repo GitHub tidak dikenali \u{2014} tulis bentuk https://github.com/USER/REPO atau USER/REPO (repo PUBLIC).",
+            ))
+        }
+    };
+    state.set_gh_repo(&repo);
+    state.log_line(
+        "info",
+        &format!(
+            "Link pembaruan GitHub dipasang admin: {} \u{2014} semua pengguna mengikuti link ini",
+            repo
+        ),
+    );
+    Reply::ok_json(json!({ "repo": repo }))
 }
 
 /// POST /api/otp/status — keadaan fitur persetujuan Telegram (untuk

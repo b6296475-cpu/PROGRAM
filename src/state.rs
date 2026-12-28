@@ -76,6 +76,15 @@ pub struct StoredConfig {
     /// v1.83: chat id Telegram tujuan OTP (mis. "123456789" atau "-100…").
     #[serde(default)]
     pub otp_chat_id: String,
+    /// v2.9: alamat repo GitHub untuk PEMBARUAN (mis. "user/program") —
+    /// LINK SUMBER UPDATE yang dipasang oleh ADMIN lewat tombol PENGATURAN
+    /// (endpoint /api/update/repo-set). Tersimpan permanen di config.json
+    /// (folder data aplikasi, ikut bertahan lintas pembaruan) sehingga
+    /// operator TIDAK BISA memasukkan link sendiri: host memaksa repo
+    /// tersimpan ini pada update/check + update/download dan halaman hanya
+    /// menampilkan link yang dipasang admin (permintaan pemilik).
+    #[serde(default)]
+    pub gh_repo: String,
 }
 
 /// Tipe proxy event-loop (hanya Windows; dipakai dialog folder & fokus jendela).
@@ -256,6 +265,36 @@ impl AppState {
             c.otp_chat_id = chat_id.trim().to_string();
         }
         self.save_config();
+    }
+
+    /// v2.9: simpan LINK SUMBER PEMBARUAN GitHub (repo tersimpan admin).
+    /// String kosong = hapus link (kembali ke keadaan belum dipasang).
+    /// Tersimpan permanen di config.json (folder data aplikasi).
+    pub fn set_gh_repo(&self, repo: &str) {
+        {
+            let mut c = self.cfg.lock().unwrap();
+            c.gh_repo = repo.trim().to_string();
+        }
+        self.save_config();
+    }
+
+    /// v2.9: repo pembaruan yang DIPAKAI host — repo TERSIMPAN admin selalu
+    /// menang atas repo apa pun yang dikirim halaman (operator tidak bisa
+    /// mengarahkan aplikasi ke repo lain lewat devtools/permintaan api);
+    /// bila belum ada yang tersimpan, pakai repo dari permintaan (admin
+    /// masih boleh mengecek repo sebelum menyimpannya — perilaku v1.74).
+    pub fn gh_repo_effective(&self, requested: &str) -> String {
+        let saved = self
+            .cfg
+            .lock()
+            .unwrap()
+            .gh_repo
+            .trim()
+            .to_string();
+        if !saved.is_empty() {
+            return saved;
+        }
+        requested.trim().to_string()
     }
 
     /// Baca index.html kustom beserta versinya, dengan CACHE mtime+ukuran
@@ -501,6 +540,33 @@ mod tests {
             state.resolve_root("custom999").is_err(),
             "kunci tak terdaftar tidak boleh resolve"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_gh_repo_tersimpan_dan_efektif() {
+        // v2.9: link pembaruan GitHub tersimpan admin — repo tersimpan
+        // SELALU menang atas repo permintaan; kosong = pakai permintaan;
+        // nilai bertahan lintas pembuatan AppState (config permanen).
+        let dir = std::env::temp_dir().join(format!("bli-ghrepo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = dir.join("cfg.json");
+        let state = AppState::new("t".into(), dir.clone(), cfg.clone());
+        // belum dipasang -> repo permintaan dipakai (perilaku v1.74)
+        assert_eq!(state.gh_repo_effective("  u/r  "), "u/r");
+        assert_eq!(state.gh_repo_effective(""), "");
+        // pasang -> tersimpan + menang atas permintaan mana pun
+        state.set_gh_repo("u/r");
+        assert_eq!(state.gh_repo_effective("hacker/evil"), "u/r");
+        assert_eq!(state.gh_repo_effective(""), "u/r");
+        // AppState baru dengan config yang sama -> nilai tetap ada
+        let state2 = AppState::new("t".into(), dir.clone(), cfg.clone());
+        assert_eq!(state2.gh_repo_effective("hacker/evil"), "u/r");
+        // hapus -> kembali memakai repo permintaan
+        state2.set_gh_repo("");
+        assert_eq!(state2.gh_repo_effective("u/r"), "u/r");
+        assert_eq!(state2.gh_repo_effective("hacker/evil"), "hacker/evil");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.9">
+<meta name="npb-version" content="v2.91">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -11250,11 +11250,27 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   })();
 
   /* ---------- render layar SUMBER ---------- */
+  /* v2.91 (permintaan: "tanggal upload pada sumber data diganti dengan tanda
+     centang hijau yang akan hilang setelah 1 jam"): TANGGAL UPLOAD pada baris
+     slot TIDAK LAGI ditampilkan — diganti TANDA CENTANG HIJAU yang hanya muncul
+     selama usia upload < 1 jam, lalu hilang sendiri (interval pemangkas ringan
+     di bawah melepasnya tepat waktu TANPA render ulang grid — hemat, tanpa
+     kedip, tampilan tidak melompat). Waktu upload tetap tercatat lengkap di
+     tabel CATATAN (riwayat backup upload) dan tetap dipakai internal oleh
+     pengambilan otomatis. */
+  var TANDA_BARU_MS = 3600000; /* 1 jam */
+  function tandaBaru(iso) {
+    try {
+      var t = new Date(iso).getTime();
+      if (!isFinite(t) || Date.now() - t >= TANDA_BARU_MS) return "";
+      return ' · <span class="frshChk" data-exp="' + (t + TANDA_BARU_MS) + '" style="color:#7ee7a2;font-weight:700" title="Baru diupload — centang hijau ini hilang sendiri 1 jam setelah upload">✓</span>';
+    } catch (e) { return ""; }
+  }
   function slotRow(s, rec) {
     var useTxt = (s.use && s.use.length) ? ("\u2192 " + s.use.join(", ")) : "";
     var info = rec
       ? '<span class="cpStat" style="color:#7ee7a2">✓ ' + escS(rec.count > 1 ? (rec.count + " file — " + rec.name + " (+" + (rec.count - 1) + " lagi)") : rec.name) +
-        " · " + escS(fmtSize(rec.size)) + " · upload " + escS(fmtWaktu(rec.uploaded)) +
+        " · " + escS(fmtSize(rec.size)) + tandaBaru(rec.uploaded) +
         (rec.migrasi ? " · dimigrasi dari slot lama v1.43" : "") + (rec.pulihkan ? " · dipulihkan dari folder" : "") +
         (rec.source ? " · diambil dari " + escS(rec.source) : "") +
         (rec.broken ? ' <b style="color:#ff8a8a">· FILE TIDAK TERBACA — upload ulang / PULIHKAN DARI FOLDER</b>' : "") + "</span>"
@@ -11282,6 +11298,21 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }).join("") : '<tr><td colspan="6">Belum ada upload.</td></tr>';
   }
   window.sumberRender = function () { return sumberRender(); };
+
+  /* v2.91: pangkas centang hijau "baru diupload" yang usianya sudah lewat
+     1 jam — satu interval sangat ringan (sekali per 1/2 menit) untuk
+     seluruh halaman; elemen dilepas langsung tanpa render ulang grid. */
+  if (!window.__npbFrshChk) {
+    window.__npbFrshChk = setInterval(function () {
+      try {
+        var now = Date.now(), els = document.querySelectorAll(".frshChk");
+        for (var i = 0; i < els.length; i++) {
+          var t = Number(els[i].getAttribute("data-exp"));
+          if (t && now >= t) els[i].remove();
+        }
+      } catch (e) {}
+    }, 30000);
+  }
 
   /* ---------- pemilih file untuk slot (satu input dipakai bergantian) ---------- */
   window.sumberPick = function (key) {

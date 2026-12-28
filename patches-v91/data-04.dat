@@ -1,0 +1,73 @@
+[JALUR]
+src/update.rs
+[LABEL]
+pembaruan exe: cadangan lintas perangkat (EXDEV)
+[LAMA]
+1107
+/// Ganti host exe yang sedang berjalan (exe berjalan boleh di-rename di
+/// Windows). Exe lama dipindah ke folder cadangan; bila gagal dipulihkan.
+fn replace_exe(state: &AppState, new_bytes: &[u8], backup_dir: &Path) -> Result<(), String> {
+    let exe_path = state.exe_path.clone();
+    let exe_name = state.exe_name();
+    let tmp = exe_path.with_extension("baru");
+    write_file_atomic(&tmp, new_bytes).map_err(|e| format!("gagal menulis {} baru: {}", exe_name, e))?;
+    if std::env::consts::OS == "windows" || exe_path.exists() {
+        // pindahkan exe lama ke cadangan (di Linux uji: rename exe berjalan juga sah)
+        if let Err(e) = std::fs::rename(&exe_path, backup_dir.join(&exe_name)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("gagal mencadangkan {} lama: {}", exe_name, e));
+        }
+    }
+    if let Err(e) = std::fs::rename(&tmp, &exe_path) {
+        // pulihkan exe lama secepatnya
+        let _ = std::fs::rename(backup_dir.join(&exe_name), &exe_path);
+        return Err(format!("gagal memasang {} baru: {}", exe_name, e));
+    }
+    Ok(())
+}
+[BARU]
+2043
+/// Pindahkan file (rename) dengan cadangan SALIN+HAPUS bila rename ditolak.
+/// rename menolak lintas filesystem ("Invalid cross-device link" / EXDEV,
+/// os error 18) — terjadi saat folder cadangan/pembaruan berada di
+/// perangkat (drive) yang berbeda dari exe, mis. exe di disk aplikasi
+/// sementara folder data pembaruan di drive jaringan/terpasang lain.
+/// Fallback copy+remove meniru MoveFileEx ber-COPY ALLOWED di Windows;
+/// hasil akhirnya identik (file berada di tujuan, sumber bersih).
+fn pindah_file(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if std::fs::rename(src, dst).is_ok() {
+        return Ok(());
+    }
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::copy(src, dst) {
+        Ok(_) => std::fs::remove_file(src),
+        Err(e) => Err(e),
+    }
+}
+
+/// Ganti host exe yang sedang berjalan (exe berjalan boleh di-rename di
+/// Windows). Exe lama dipindah ke folder cadangan; bila gagal dipulihkan.
+fn replace_exe(state: &AppState, new_bytes: &[u8], backup_dir: &Path) -> Result<(), String> {
+    let exe_path = state.exe_path.clone();
+    let exe_name = state.exe_name();
+    let tmp = exe_path.with_extension("baru");
+    write_file_atomic(&tmp, new_bytes).map_err(|e| format!("gagal menulis {} baru: {}", exe_name, e))?;
+    if std::env::consts::OS == "windows" || exe_path.exists() {
+        // pindahkan exe lama ke cadangan (di Linux uji: rename exe berjalan
+        // juga sah; pindah_file ber-cadangan copy bila folder cadangan di
+        // perangkat berbeda dari exe)
+        if let Err(e) = pindah_file(&exe_path, &backup_dir.join(&exe_name)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("gagal mencadangkan {} lama: {}", exe_name, e));
+        }
+    }
+    if let Err(e) = pindah_file(&tmp, &exe_path) {
+        // pulihkan exe lama secepatnya
+        let _ = pindah_file(&backup_dir.join(&exe_name), &exe_path);
+        return Err(format!("gagal memasang {} baru: {}", exe_name, e));
+    }
+    Ok(())
+}
+[AKHIR]

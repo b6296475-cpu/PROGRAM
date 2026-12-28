@@ -1,0 +1,26 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+sumber: interval pangkas centang lewat 1 jam
+[LAMA]
+64
+  window.sumberRender = function () { return sumberRender(); };
+[BARU]
+657
+  window.sumberRender = function () { return sumberRender(); };
+
+  /* v2.91: pangkas centang hijau "baru diupload" yang usianya sudah lewat
+     1 jam — satu interval sangat ringan (sekali per 1/2 menit) untuk
+     seluruh halaman; elemen dilepas langsung tanpa render ulang grid. */
+  if (!window.__npbFrshChk) {
+    window.__npbFrshChk = setInterval(function () {
+      try {
+        var now = Date.now(), els = document.querySelectorAll(".frshChk");
+        for (var i = 0; i < els.length; i++) {
+          var t = Number(els[i].getAttribute("data-exp"));
+          if (t && now >= t) els[i].remove();
+        }
+      } catch (e) {}
+    }, 30000);
+  }
+[AKHIR]

@@ -27,6 +27,17 @@ jobs:
       - name: Cache build Rust
         uses: Swatinem/rust-cache@v2
 
+      # v2.91: terapkan patch TERTUNDA v2.9 sisi host (endpoint link admin
+      # + gh_repo + docs + versi 2.9.0 — patches-v29/ pernah ditinggalkan
+      # tanpa diterapkan; idempoten: yang sudah ada dilewati) LALU patch
+      # v2.91 (tanda centang hijau SUMBER DATA + EXDEV pembaruan exe).
+      # Urutan penting: v29 dulu (jangkar v2.9), v91 menyusul di atasnya.
+      - name: Terapkan patch v2.9 host (terapkan-v29)
+        run: cargo run --bin terapkan-v29
+
+      - name: Terapkan patch v2.91 (terapkan-v91)
+        run: cargo run --bin terapkan-v91
+
       - name: Verifikasi golden-vector dari mesin Rust
         run: cargo run --bin gen-golden
 
@@ -56,6 +67,14 @@ jobs:
       # untuk diedit lewat antarmuka web GitHub).
       - name: Terapkan jembatan native v1.78 ke frontend
         run: cargo run --bin apply-bridges
+
+      # v2.91: patch v2.9 host tertunda dulu, lalu v2.91 — sama seperti
+      # job Linux (idempoten, aman diulang tiap build).
+      - name: Terapkan patch v2.9 host (terapkan-v29)
+        run: cargo run --bin terapkan-v29
+
+      - name: Terapkan patch v2.91 (terapkan-v91)
+        run: cargo run --bin terapkan-v91
 
       # v1.78: golden-vector kini REFERENSI BEKU yang dibangkitkan mesin JS
       # asli (dan terbukti identik dengan mesin Rust). Uji paritas mesin
@@ -139,13 +158,17 @@ jobs:
       # Bli.exe tidak basi. (v1.82: src/frontend.rs ikut dikomit bila
       # langkah sinkronisasi versi mengubahnya; assets/index.html sudah
       # tidak ada lagi.)
+      # v2.91: git add -A — sumber yang diterapkan patcher (v2.9 tertunda
+      # + v2.91) ikut dikomit supaya repo menyimpan sumber UTUH yang
+      # dibangun (pola terapkan-v29), bukan cuma hasil dist/; commit
+      # ber-[ci skip] tidak memicu CI ulang.
       - name: Komit dist/ ke repo
         shell: pwsh
         run: |
           git config user.name  "bli-build"
           git config user.email "bli-build@users.noreply.github.com"
           Copy-Item -Force target/x86_64-pc-windows-msvc/release/Bli.exe Bli.exe
-          git add dist Bli.exe src/frontend.rs Cargo.lock
+          git add -A
           if (git diff --cached --quiet) {
             Write-Host "dist/ tidak berubah - tidak ada yang dikomit"
           } else {

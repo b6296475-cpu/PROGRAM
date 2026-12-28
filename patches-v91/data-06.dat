@@ -1,0 +1,15 @@
+[JALUR]
+Cargo.lock
+[LABEL]
+versi bli 2.91.0
+[LAMA]
+48
+name = "bli"
+version = "2.9.0"
+dependencies = [
+[BARU]
+49
+name = "bli"
+version = "2.91.0"
+dependencies = [
+[AKHIR]

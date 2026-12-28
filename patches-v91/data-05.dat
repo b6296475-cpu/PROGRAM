@@ -1,0 +1,17 @@
+[JALUR]
+Cargo.toml
+[LABEL]
+versi 2.91.0
+[LAMA]
+41
+[package]
+name = "bli"
+version = "2.9.0"
+[BARU]
+184
+[package]
+name = "bli"
+# v2.91: TANDA CENTANG HIJAU pengganti tanggal upload di SUMBER DATA
+# (hilang sendiri 1 jam setelah upload) + perbaikan EXDEV pembaruan exe.
+version = "2.91.0"
+[AKHIR]
