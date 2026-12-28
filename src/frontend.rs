@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.93">
+<meta name="npb-version" content="v2.94">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -9998,7 +9998,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }
     if (!UP.Trnh1 && !UP.Trnh2) {
       modal("File TRNH belum ada",
-        "Upload minimal SATU file TRNH (boleh keduanya):<br><br>&bull; <b>TRNH HARIAN (TRNH1)</b> &mdash; stok H-1 s.d H-6 (kolom STOCK01-06) &mdash; diambil otomatis dari SUMBER setiap hari<br>&bull; <b>TRNH BULANAN (TRNH2)</b> &mdash; stok H-7 s.d H-31 (kolom STOCK07-31) &mdash; sejak <b>v2.93 diisi OTOMATIS setiap tanggal 1</b> dari backup file TRNH harian tanggal 1 bulan lalu (lihat SUMBER DATA); upload manual tetap bisa<br><br>File TRNH lengkap 31 hari juga bisa dipakai sendirian. TRNH HARIAN bisa diambil dari slot SUMBER DATA (tombol AMBIL DARI SUMBER); TRNH BULANAN datang otomatis dari slot (bisa juga lewat tombol Upload di sini).");
+        "Upload minimal SATU file TRNH (boleh keduanya):<br><br>&bull; <b>TRNH HARIAN (TRNH1)</b> &mdash; stok H-1 s.d H-6 (kolom STOCK01-06) &mdash; diambil otomatis dari SUMBER setiap hari<br>&bull; <b>TRNH BULANAN (TRNH2)</b> &mdash; stok H-7 s.d H-31 (kolom STOCK07-31) &mdash; sejak <b>v2.93 diisi OTOMATIS setiap tanggal 1</b> dari backup TRNH harian tanggal 1 bulan lalu (snapshot BACKUP\\TRNH-BULANAN\\, atau backup harian per tanggal di SUMBER\\TRNH1\\ bila snapshot belum ada &mdash; nama file tidak dipakai mencari); upload manual tetap bisa<br><br>File TRNH lengkap 31 hari juga bisa dipakai sendirian. TRNH HARIAN bisa diambil dari slot SUMBER DATA (tombol AMBIL DARI SUMBER); TRNH BULANAN datang otomatis dari slot (bisa juga lewat tombol Upload di sini).");
       return;
     }
     running = true; $("itbBtn").disabled = true;
@@ -11736,9 +11736,14 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
        aplikasi dibuka tanggal 1, SETELAH pengambilan otomatis folder
        sumber); bulan berikutnya slot TRNH2 diambil dari snapshot ini.
        Hapus folder bulan itu untuk memotret ulang.
-     - BULAN PERTAMA / snapshot bulan lalu belum ada: cari struktur BACKUP
-       per-nama-file lama (BACKUP\<nama file TRNH>\<tanggal>\, sejak
-       v1.44) dengan tanggal TERDEKAT ke tanggal 1 bulan lalu.
+     - BULAN PERTAMA / snapshot bulan lalu belum ada: baca BACKUP HARIAN
+       slot TRNH1 (SUMBER\TRNH1\<tanggal>\ — file TRNH harian yang
+       terbackup SETIAP HARI, di dalamnya terpilah PER TANGGAL) dan ambil
+       folder tanggal TERDEKAT ke tanggal 1 bulan lalu. NAMA FILE TIDAK
+       dipakai mencari (v2.94, catatan pemilik: nama file TRNH harian &
+       TRNH2 bulanan hampir sama — cocok-nama bisa salah tangkap;
+       folder per-tanggal di dalam slot TRNH1 tidak ambigu karena TRNH2
+       punya folder SUMBER\TRNH2\ sendiri).
      - Slot TRNH2 yang sudah terisi BULAN INI (otomatis maupun upload
        manual pengguna) TIDAK ditimpa — otomatisasi sekali tiap bulan.
      - SUMBER DATA tetap hanya menarik file TRNH HARIAN dari folder
@@ -11766,29 +11771,28 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     } catch (eL) {}
     return out;
   }
-  /* fallback: cari BACKUP\<nama file TRNH>\<tanggal> dengan tanggal di bulan
-     lalu — ambil yang TERDEKAT ke tanggal 1 (urut naik, ambil pertama). */
-  async function cariBackupTrnhBulanLalu(root, prev) {
-    var kandidat = [];
+  /* v2.94 fallback: BACKUP HARIAN slot TRNH1 — SUMBER\TRNH1\<tanggal>\
+     berisi file TRNH harian yang terbackup SETIAP HARI, di dalamnya
+     terpilah PER TANGGAL. Ambil folder tanggal TERDEKAT ke tanggal 1
+     bulan lalu (tanggal terkecil di bulan itu). NAMA FILE TIDAK dipakai
+     mencari (catatan pemilik: nama file TRNH harian & TRNH2 bulanan
+     hampir sama — cocok-nama bisa salah tangkap; folder per-tanggal di
+     dalam slot TRNH1 tidak ambigu karena TRNH2 punya folder
+     SUMBER\TRNH2\ sendiri). */
+  async function cariTrnhHarianBulanLalu(root, prev) {
+    var tglTerbaik = null;
     try {
-      var bdir = await root.getDirectoryHandle("BACKUP", { create: false });
-      for await (var e of bdir.values()) {
+      var base = await root.getDirectoryHandle("SUMBER", { create: false });
+      var tdir = await base.getDirectoryHandle("TRNH1", { create: false });
+      for await (var e of tdir.values()) {
         if (e.kind !== "directory") continue;
-        var nm = String(e.name || "");
-        if (nm === "TRNH-BULANAN" || nm.toUpperCase().indexOf("TRNH") < 0) continue;
-        try {
-          var sub = await bdir.getDirectoryHandle(nm, { create: false });
-          for await (var e2 of sub.values()) {
-            if (e2.kind !== "directory") continue;
-            var tgl = String(e2.name || "");
-            if (tgl.indexOf(prev + "-") === 0) kandidat.push({ folder: nm, tgl: tgl });
-          }
-        } catch (eS) {}
+        var tgl = String(e.name || "");
+        if (tgl.indexOf(prev + "-") === 0 && (tglTerbaik === null || tgl < tglTerbaik)) tglTerbaik = tgl;
       }
     } catch (eB) {}
-    if (!kandidat.length) return [];
-    kandidat.sort(function (a, b) { return a.tgl < b.tgl ? -1 : (a.tgl > b.tgl ? 1 : 0); });
-    return await bacaFileDi(root, ["BACKUP", kandidat[0].folder, kandidat[0].tgl]);
+    if (!tglTerbaik) return { files: [], via: "" };
+    var files = await bacaFileDi(root, ["SUMBER", "TRNH1", tglTerbaik]);
+    return { files: files, via: "SUMBER\\TRNH1\\" + tglTerbaik + " (backup harian tanggal " + tglTerbaik + ")" };
   }
   async function trnhBulananOtomatis(why) {
     if (trnhBulanBusy) return;
@@ -11817,7 +11821,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       if (!sudahBulanIni) {
         var files = await bacaFileDi(root, ["BACKUP", "TRNH-BULANAN", prev]);
         var via = "snapshot TRNH-BULANAN\\" + prev;
-        if (!files.length) { files = await cariBackupTrnhBulanLalu(root, prev); via = "backup TRNH lama tanggal " + prev; }
+        if (!files.length) { var hb = await cariTrnhHarianBulanLalu(root, prev); files = hb.files; via = hb.via; }
         if (files && files.length) {
           files.sort(function (a, b) { return (b.lastModified || 0) - (a.lastModified || 0); });
           /* pengaman: isi slot yang LEBIH BARU dari kandidat TIDAK ditimpa —
@@ -11838,7 +11842,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
             } catch (eP) { pesan += " Gagal mengisi slot TRNH2: " + errMsg(eP); }
           }
         } else if (rec1) {
-          pesan += " Backup TRNH bulan " + prev + " belum ada — snapshot dibuat otomatis setiap tanggal 1; bulan depan TRNH2 terisi sendiri.";
+          pesan += " Backup TRNH bulan " + prev + " belum ada (snapshot TRNH-BULANAN & backup harian SUMBER\\TRNH1 bulan itu tidak ditemukan) — snapshot dibuat otomatis setiap tanggal 1; bulan depan TRNH2 terisi sendiri.";
         }
       }
       if (pesan) {

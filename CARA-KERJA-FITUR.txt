@@ -66,9 +66,13 @@ MASTER DC, STOR, TRNH1 (TRNH HARIAN), TRNH2 (TRNH BULANAN).
   isi slot TRNH1 dipotret ke BACKUP\TRNH-BULANAN\<tahun-bulan>\
   (contoh: BACKUP\TRNH-BULANAN\2026-12\). Bulan berikutnya slot
   TRNH2 diambil dari snapshot bulan lalu itu. Bulan pertama /
-  bila snapshot bulan lalu belum ada: dicari di backup per-nama-
-  file lama (BACKUP\<nama file TRNH>\<tanggal>\) yang tanggalnya
-  terdekat ke tanggal 1 bulan lalu. Slot TRNH2 yang sudah berisi
+  bila snapshot bulan lalu belum ada: baca BACKUP HARIAN slot
+  TRNH1 (SUMBER\TRNH1\<tanggal>\ - file TRNH harian terbackup
+  TIAP HARI, di dalamnya terpilah per tanggal) dan ambil folder
+  tanggal terdekat ke tanggal 1 bulan lalu. NAMA FILE tidak
+  dipakai mencari (v2.94, catatan pemilik: nama file TRNH harian
+  & TRNH2 bulanan hampir sama - cocok nama bisa salah tangkap).
+  Slot TRNH2 yang sudah berisi
   bulan ini (otomatis/manual) tidak ditimpa. Folder data harus
   aktif; hapus folder snapshot bulan tertentu untuk memotret
   ulang. Sumber data tetap hanya menarik file TRNH HARIAN dari

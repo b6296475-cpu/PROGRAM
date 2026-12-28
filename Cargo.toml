@@ -1,9 +1,10 @@
 [package]
 name = "bli"
-# v2.93: TRNH BULANAN OTOMATIS — slot TRNH2 diisi sendiri setiap tanggal 1
-# dari snapshot BACKUP\TRNH-BULANAN\<bulan lalu> (backup file TRNH harian
-# tanggal 1 bulan sebelumnya); upload manual bulanan tidak perlu lagi.
-version = "2.93.0"
+# v2.94: TRNH BULANAN OTOMATIS — fallback "bulan pertama" kini membaca
+# BACKUP HARIAN per tanggal (SUMBER\TRNH1\<tanggal>\) TANPA mencocokkan
+# nama file (nama TRNH harian & TRNH2 hampir sama — cocok-nama salah
+# tangkap); utama tetap snapshot BACKUP\TRNH-BULANAN\<bulan lalu>.
+version = "2.94.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
