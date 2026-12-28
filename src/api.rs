@@ -1325,12 +1325,17 @@ fn api_deteksi_pasang(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
             "Pemasangan otomatis dimatikan lewat BLI_DETEKSI_PASANG_OFF \u{2014} pasang manual bila diperlukan.",
         ));
     }
-    let mulai = crate::deteksi::mulai_pemasangan_alat(state, &id);
+    let mulai = crate::deteksi::mulai_pemasangan_alat(state, &id, true);
     Reply::ok_json(json!({
         "ok": true,
         "mulai": mulai,
         "pesan": if mulai {
-            format!("Pemasangan otomatis {} dinyalakan — pantau notifikasi.", crate::deteksi::nama_alat(&id))
+            format!(
+                "Pemasangan {} dinyalakan \u{2014} penginstal resmi dibuka TERLIHAT; \
+                 bila jendela persetujuan Administrator (UAC) muncul, klik YA, lalu \
+                 ikuti jendela penginstalnya sampai selesai.",
+                crate::deteksi::nama_alat(&id)
+            )
         } else {
             format!("{} sudah dipasang / sedang dipasang \u{2014} tidak diulang.", crate::deteksi::nama_alat(&id))
         },

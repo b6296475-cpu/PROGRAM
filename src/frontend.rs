@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.91">
+<meta name="npb-version" content="v2.92">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -1019,6 +1019,23 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 })();
 </script>
 <script id="npbDeteksi">
+/* ==================== NPB NYELL v2.92 — DETEKSI: PEMASANGAN DUA TAHAP "SEPERTI INSTALL BIASA" ====================
+   Permintaan pemilik: "pada saat ada yang dibutuhkan tetapi tidak terpasang
+   program tidak berhasil memasangnya buat agar program menginstall pada cmd
+   seperti pada umumnya yang hanya memakai code aplikasi langsung terpasang".
+   - PENYEBAB "tidak berhasil memasang": penginstal yang BUTUH HAK ADMIN
+     (Visual C++ Redistributable, Git, kadang WebView2) ditolak Windows saat
+     dijalankan SENYAP-TERSEMBUNYI dari aplikasi non-admin (galat 740); mode
+     senyap juga menyembunyikan jendela persetujuan (UAC) sehingga tidak
+     pernah bisa muncul — alat tidak pernah benar-benar terpasang.
+   - HOST v2.92 memasang DUA TAHAP: (1) senyap dulu (jalan penuh untuk alat
+     per-pengguna); (2) bila gagal / tombol PASANG SEKARANG ditekan,
+     penginstal RESMI dibuka TERLIHAT dengan perintah standarnya —
+     jendela persetujuan Administrator (UAC) muncul, klik "Ya", lalu jendela
+     penginstal biasa berjalan (vc_redist /passive, Git /SILENT, WebView2
+     /install); rustup tampil di JENDELA CMD BARU — persis install pada cmd
+     seperti pada umumnya. Teks status di bawah disesuaikan. */
+
 /* ==================== NPB NYELL v1.99 — NOTIF DETEKSI SEKALI SAJA (LINTAS PEMBARUAN) + PASANG SEKARANG ====================
    Laporan pengguna: "setiap update notife tersebut muncul terus padahal
    sudah tersimpan di komputer riwayatnya, dan untuk install paksa jika
@@ -1086,15 +1103,15 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     function infoPasang(id){
       var p=pas[id];
       if(!p)return null;
-      if(p.status==="berjalan")return {teks:"MEMASANG OTOMATIS… (unduh penginstal resmi + pasang senyap)",warna:"#a80"};
-      if(p.status==="selesai")return {teks:"TERPASANG OTOMATIS — "+(p.pesan||""),warna:"#2a8"};
+      if(p.status==="berjalan")return {teks:"MEMASANG… (unduh penginstal resmi; bila butuh hak admin, jendela penginstal + persetujuan Administrator muncul — klik YA; rustup tampil di jendela cmd)",warna:"#a80"};
+      if(p.status==="selesai")return {teks:"TERPASANG — "+(p.pesan||""),warna:"#2a8"};
       return {teks:"GAGAL: "+(p.pesan||"")+(!d.pasangOtomatis?"":" — tekan COBA PASANG LAGI"),warna:"#a33"};
     }
     var sedangBerjalan=false;
     for(var k in pas){if(pas[k]&&pas[k].status==="berjalan")sedangBerjalan=true;}
     var merah=!d.ok,kuning=d.ok&&!d.lengkap;
     var judul=merah?"⚠ APLIKASI PENDUKUNG WAJIB TIDAK LENGKAP":(kuning?"⚠ APLIKASI PENDUKUNG BELUM LENGKAP":"✓ APLIKASI PENDUKUNG LENGKAP");
-    if(sedangBerjalan)judul="⚙ MEMASANG OTOMATIS APLIKASI PENDUKUNG…";
+    if(sedangBerjalan)judul="⚙ MEMASANG APLIKASI PENDUKUNG… (ikuti jendela penginstal yang terbuka)";
     var warna=sedangBerjalan?"#1f3b63":(merah?"#a33":(kuning?"#a80":"#2a8"));
     var h="<div style='font:600 12px system-ui;color:#888;margin:0 0 6px'>Deteksi "+(d.baru?"baru saja dijalankan":"dari simpanan komputer ini")+" — "+esc(d.waktu||"")+" · aplikasi v"+esc(String(d.versiApp||"").replace(/^v/,""))+"</div>";
     h+="<div style='max-height:42vh;overflow:auto'>";
@@ -1112,7 +1129,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       if(ip&&ip.warna==="#a33")h+="<div style='margin:2px 0 6px 18px'><button data-pasang='"+esc(a.id)+"' style='font:600 11px system-ui;border:0;background:#a33;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer'>COBA PASANG LAGI</button></div>";
     });
     h+="</div>";
-    h+="<div style='font:11px system-ui;color:#999;margin-top:6px;line-height:1.4'>Hasil deteksi TERSIMPAN di komputer ini — notifikasi hanya muncul SEKALI untuk alat yang BARU terdeteksi kurang (riwayat tersimpan &amp; dibawa lintas pembaruan aplikasi — tidak muncul terus setiap update)."+(d.pasangOtomatis?" Alat yang belum terpasang DIPASANG OTOMATIS oleh aplikasi (penginstal resmi, mode senyap; bila gagal diulang otomatis dengan jeda makin panjang).":" Pemasangan otomatis hanya berjalan di Windows.")+"</div>";
+    h+="<div style='font:11px system-ui;color:#999;margin-top:6px;line-height:1.4'>Hasil deteksi TERSIMPAN di komputer ini — notifikasi hanya muncul SEKALI untuk alat yang BARU terdeteksi kurang (riwayat tersimpan &amp; dibawa lintas pembaruan aplikasi — tidak muncul terus setiap update)."+(d.pasangOtomatis?" Alat yang kurang dipasang lewat PENGINSTAL RESMINYA: otomatis senyap dulu; bila butuh hak admin, jendela persetujuan Administrator + jendela penginstal standar dibuka (klik YA lalu ikuti sampai selesai) — tombol PASANG SEKARANG membukanya langsung; rustup tampil di jendela cmd seperti install biasa. Upaya yang gagal diulang otomatis dengan jeda makin panjang.":" Pemasangan otomatis hanya berjalan di Windows.")+"</div>";
     var box=document.createElement("div");
     box.id="npbDeteksiBox";
     /* v1.86: kiri-bawah + z-index di atas gerbang login (#npbGate 999999) dan

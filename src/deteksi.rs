@@ -1,3 +1,35 @@
+// v2.92 — PEMASANGAN DUA TAHAP "SEPERTI INSTALL BIASA" (permintaan
+// pemilik: "pada saat ada yang dibutuhkan tetapi tidak terpasang
+// program tidak berhasil memasangnya buat agar program menginstall
+// pada cmd seperti pada umumnya yang hanya memakai code aplikasi
+// langsung terpasang").
+//   AKAR MASALAH: penginstal yang BUTUH HAK ADMIN (vc_redist, Git,
+//   kadang WebView2) ditolak Windows saat dijalankan senyap-tersembunyi
+//   dari aplikasi non-admin (galat 740 / ERROR_ELEVATION_REQUIRED) —
+//   aplikasi hanya menampilkan pesan "jalankan sebagai Administrator"
+//   dan alat TIDAK PERNAH terpasang. Mode senyap juga menyembunyikan
+//   semuanya sehingga jendela persetujuan (UAC) tidak pernah bisa
+//   muncul.
+//   PERBAIKAN — DUA TAHAP:
+//     TAHAP 1 (senyap — jalan otomatis penuh, tanpa klik): seperti
+//     sebelumnya; untuk alat yang bisa per-pengguna (rustup, WebView2
+//     per-user) tahap ini sudah cukup.
+//     TAHAP 2 (TERLIHAT "seperti install pada cmd pada umumnya"):
+//     bila tahap 1 gagal ATAU pemasangan MANUAL (tombol PASANG
+//     SEKARANG / COBA PASANG LAGI), penginstal RESMI dibuka TERLIHAT
+//     dengan perintah pasang standarnya:
+//       * butuh hak admin (konsol=false): jendela PERSETUJUAN
+//         ADMINISTRATOR (UAC) muncul — klik "Ya" — lalu JENDELA
+//         PENGINSTAL STANDAR berjalan sampai selesai (vc_redist
+//         /passive, Git /SILENT, WebView2 /install) lewat ShellExecute
+//         verb "runas";
+//       * penginstal konsol (konsol=true, rustup): JENDELA CMD BARU
+//         menampilkan pemasangan rustup langsung — persis install di
+//         cmd seperti biasa.
+//     Tidak ada lagi "wizard" buatan sendiri: hanya perintah resmi
+//     penginstalnya, jendela yang biasa dilihat pengguna, dan hasilnya
+//     terdeteksi ulang otomatis setelah selesai.
+//
 // v1.99 — NOTIF SEKALI SAJA (BERTAHAN LINTAS PEMBARUAN) + PEMASANGAN
 // OTOMATIS YANG BENAR-BENAR JALAN SETIAP KALI DIBUTUHKAN.
 // Laporan pengguna: "setiap update notife tersebut muncul terus padahal
@@ -105,9 +137,11 @@ pub const URL_VCREDIST: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
 /// API rilis resmi Git for Windows — dipakai untuk mencari aset penginstal
 /// 64-bit terbaru ("Git-<versi>-64-bit.exe").
 pub const URL_GIT_API: &str = "https://api.github.com/repos/git-for-windows/git/releases/latest";
-/// Batas waktu menjalankan satu penginstal (20 menit — koneksi lambat
-/// tetap aman; aplikasi berjalan di thread latar jadi tidak menggantung).
-const BATAS_PASANG: Duration = Duration::from_secs(20 * 60);
+/// Batas waktu menjalankan satu penginstal (30 menit — koneksi lambat
+/// tetap aman; v2.92: mode TERLIHAT menunggu pengguna mengklik jendela
+/// persetujuan/penginstal, jadi batasnya diperpanjang; aplikasi berjalan
+/// di thread latar jadi tidak menggantung).
+const BATAS_PASANG: Duration = Duration::from_secs(30 * 60);
 /// Ukuran minimum berkas penginstal yang sah (semua penginstal di atas
 /// jauh lebih besar dari 500 KB — berkas galat HTML/404 tertolak di sini).
 const MIN_PASANG_BYTES: u64 = 500_000;
@@ -200,7 +234,10 @@ impl InfoPasang {
         }
     }
     pub fn berjalan() -> Self {
-        Self::baru("berjalan", "Mengunduh penginstal resmi & memasang otomatis…")
+        Self::baru(
+            "berjalan",
+            "Mengunduh penginstal resmi & memasang (bila butuh hak admin: jendela penginstal + persetujuan Administrator muncul \u{2014} klik YA)…",
+        )
     }
 }
 
@@ -645,7 +682,7 @@ pub fn mulai_pemasangan_otomatis(state: &std::sync::Arc<AppState>, hasil: &Hasil
     let kini = crate::timefmt::now_ms();
     for a in &hasil.alat {
         if !a.ada && boleh_coba_otomatis(hasil, &a.id, kini) {
-            mulai_pemasangan_alat(state, &a.id);
+            mulai_pemasangan_alat(state, &a.id, false);
         }
     }
 }
@@ -656,7 +693,10 @@ pub fn mulai_pemasangan_otomatis(state: &std::sync::Arc<AppState>, hasil: &Hasil
 /// sedang berjalan / sudah selesai pada sesi ini.
 /// v1.99: setiap upaya TERCATAT ke deteksi.json (waktu + hasil) — dasar
 /// jeda backoff pemasangan otomatis berikutnya.
-pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str) -> bool {
+/// v2.92: `manual=true` (tombol PASANG SEKARANG) LANGSUNG memakai tahap
+/// TERLIHAT — jendela penginstal/persetujuan Administrator dibuka seperti
+/// pemasangan biasa; otomatis mencoba senyap dulu.
+pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str, manual: bool) -> bool {
     let sudah = {
         let p = state.pasang.lock().unwrap();
         match p.get(id) {
@@ -675,11 +715,22 @@ pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str) -> bool
     let (st, idv) = (state.clone(), id.to_string());
     std::thread::spawn(move || {
         let nama = nama_alat(&idv);
-        st.log_line(
-            "info",
-            &format!("Pemasangan otomatis {} DIMULAI (unduh penginstal resmi + pasang senyap)", nama),
-        );
-        match pasang_alat(&idv) {
+        let pesan_mulai = if manual {
+            format!(
+                "Pemasangan {} DIMULAI \u{2014} penginstal resmi dibuka TERLIHAT \
+                 (jendela penginstal/persetujuan Administrator; ikuti langkahnya)",
+                nama
+            )
+        } else {
+            format!(
+                "Pemasangan otomatis {} DIMULAI (unduh penginstal resmi; senyap \
+                 dulu \u{2014} bila butuh hak admin, jendela penginstal + persetujuan \
+                 Administrator dibuka)",
+                nama
+            )
+        };
+        st.log_line("info", &pesan_mulai);
+        match pasang_alat(&idv, manual) {
             Ok(()) => {
                 let (ada, versi) = deteksi_satu(&idv);
                 if ada {
@@ -732,11 +783,14 @@ pub fn nama_alat(id: &str) -> &'static str {
     }
 }
 
-/// PASANGKAN satu alat: unduh penginstal RESMI lewat HTTPS ke folder
-/// sementara, jalankan senyap, tunggu selesai (dengan batas waktu).
+/// PASANGKAN satu alat (v2.92: DUA TAHAP). `manual=true` (tombol PASANG
+/// SEKARANG / COBA PASANG LAGI) LANGSUNG memakai tahap TERLIHAT —
+/// pengguna melihat penginstal resminya bekerja seperti pemasangan
+/// biasa; `manual=false` (pemasangan otomatis saat aplikasi dibuka)
+/// mencoba SENYAP dulu, dan bila gagal lanjut sendiri ke tahap TERLIHAT.
 /// Err = pesan ramah untuk notifikasi. Di luar Windows: tidak didukung
 /// (CI Linux menguji deteksi saja).
-pub fn pasang_alat(id: &str) -> Result<(), String> {
+pub fn pasang_alat(id: &str, manual: bool) -> Result<(), String> {
     if !cfg!(windows) {
         return Err(
             "Pemasangan otomatis hanya didukung di Windows \u{2014} di sistem ini \
@@ -747,11 +801,91 @@ pub fn pasang_alat(id: &str) -> Result<(), String> {
         );
     }
     match id {
-        "webview2" => pasang_webview2(),
-        "vcredist" => pasang_vcredist(),
-        "rust" => pasang_rust(),
-        "git" => pasang_git(),
+        "webview2" => pasang_webview2(manual),
+        "vcredist" => pasang_vcredist(manual),
+        "rust" => pasang_rust(manual),
+        "git" => pasang_git(manual),
         _ => Err(format!("Alat '{}' tidak dikenal.", id)),
+    }
+}
+
+/// v2.92: argumen dua tahap pemasangan per alat (murni — diuji unit).
+pub struct TahapPemasangan {
+    /// Argumen TAHAP 1: SENYAP tersembunyi (jalan otomatis penuh; cukup
+    /// untuk alat yang bisa dipasang per-pengguna tanpa admin).
+    pub senyap: &'static [&'static str],
+    /// Argumen TAHAP 2: TERLIHAT "seperti install pada cmd pada
+    /// umumnya" — perintah pasang standar penginstal resminya.
+    pub terlihat: &'static [&'static str],
+    /// Kode selesai tambahan yang dianggap BERHASIL pada kedua tahap
+    /// (vc_redist: 1638 sudah-terpasang, 3010 sukses-tapi-restart).
+    pub kode_ok: &'static [i32],
+    /// true = tahap terlihat berjalan di JENDELA CMD BARU (penginstal
+    /// konsol: rustup-init); false = lewat ELEVASI "runas" (UAC + jendela
+    /// penginstal standar — vc_redist / Git / WebView2).
+    pub konsol: bool,
+}
+
+/// Tabel dua tahap per alat (murni — diuji unit). TAHAP 2 memakai
+/// mode pemasangan yang DILIHAT pengguna: vc_redist "/passive" (hanya
+/// bilah kemajuan standar), Git "/SILENT" (jendela kemajuan Inno
+/// Setup, tanpa pertanyaan), WebView2 "/install" (alur bootstrapper
+/// normal), rustup di jendela cmd baru dengan "-y" (jalan otomatis,
+/// keluarannya terlihat).
+fn tahap_alat(id: &str) -> Option<&'static TahapPemasangan> {
+    Some(match id {
+        "webview2" => &TahapPemasangan {
+            senyap: &["/install", "/silent"],
+            terlihat: &["/install"],
+            kode_ok: &[],
+            konsol: false,
+        },
+        "vcredist" => &TahapPemasangan {
+            senyap: &["/install", "/quiet", "/norestart"],
+            terlihat: &["/install", "/passive", "/norestart"],
+            kode_ok: &[1638, 3010],
+            konsol: false,
+        },
+        "rust" => &TahapPemasangan {
+            senyap: &["-y", "--profile", "minimal", "--default-toolchain", "stable"],
+            terlihat: &["-y", "--profile", "minimal", "--default-toolchain", "stable"],
+            kode_ok: &[],
+            konsol: true,
+        },
+        "git" => &TahapPemasangan {
+            senyap: &["/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"],
+            terlihat: &["/SILENT", "/NORESTART", "/SUPPRESSMSGBOXES"],
+            kode_ok: &[],
+            konsol: false,
+        },
+        _ => return None,
+    })
+}
+
+/// v2.92: jalankan DUA TAHAP pemasangan atas berkas penginstal yang
+/// sudah diunduh:
+///   * manual=true  -> LANGSUNG tahap TERLIHAT ("seperti install biasa");
+///   * manual=false -> tahap SENYAP dulu; bila gagal (mis. galat 740
+///     butuh hak admin / kode gagal) lanjut otomatis ke tahap TERLIHAT.
+/// Tahap terlihat: konsol=true -> jendela cmd baru (rustup); konsol=false
+/// -> elevasi "runas": jendela UAC + jendela penginstal standar.
+fn pasang_dua_tahap(path: &Path, id: &str, manual: bool) -> Result<(), String> {
+    let t = tahap_alat(id).ok_or_else(|| format!("Alat '{}' tidak dikenal.", id))?;
+    if !manual {
+        match jalankan_installer_ok(path, t.senyap, t.kode_ok) {
+            Ok(()) => return Ok(()),
+            Err(e1) => {
+                // tahap senyap gagal (butuh admin / kode gagal) — lanjut
+                // ke tahap TERLIHAT; bila itu pun gagal, laporkan galat
+                // TAHAP 2 (paling relevan: tahap 1 sudah tergantikan).
+                let _ = e1;
+            }
+        }
+    }
+    if t.konsol {
+        jalankan_konsol(path, t.terlihat)
+    } else {
+        jalankan_elevasi(path, t.terlihat, t.kode_ok)
     }
 }
 
@@ -795,14 +929,10 @@ pub fn unduh_ke(url: &str, tujuan: &Path) -> Result<(), String> {
     std::fs::write(tujuan, &buf).map_err(|e| format!("Gagal menulis berkas penginstal: {}", e))
 }
 
-/// Jalankan penginstal + argumen, tunggu selesai dengan batas waktu,
-/// sembunyikan jendela konsol di Windows. Ok hanya bila exit code 0.
-fn jalankan_installer(path: &Path, args: &[&str]) -> Result<(), String> {
-    jalankan_installer_ok(path, args, &[0])
-}
-
-/// v1.88: sama seperti `jalankan_installer` tetapi menerima DAFTAR kode
-/// selesai tambahan yang dianggap BERHASIL — untuk vc_redist.x64.exe:
+/// v1.88 (masa kini = TAHAP 1 SENYAP pemasangan dua tahap v2.92):
+/// jalankan penginstal tersembunyi + argumen, tunggu selesai dengan
+/// batas waktu. Ok bila exit code 0 atau salah satu `kode_ok`
+/// tambahan yang dianggap BERHASIL — untuk vc_redist.x64.exe:
 /// 1638 = versi sama/lebih baru SUDAH terpasang, 3010 = sukses tapi butuh
 /// restart. Galat spawn 740 (butuh hak Administrator) diberi pesan jelas.
 fn jalankan_installer_ok(path: &Path, args: &[&str], kode_ok: &[i32]) -> Result<(), String> {
@@ -851,50 +981,206 @@ fn jalankan_installer_ok(path: &Path, args: &[&str], kode_ok: &[i32]) -> Result<
     }
 }
 
-/// Pasang WebView2 Runtime: unduh Evergreen Bootstrapper resmi Microsoft
-/// lalu jalankan "/install /silent" (menunggu sampai benar-benar selesai).
-pub fn pasang_webview2() -> Result<(), String> {
+/// v2.92: jalankan penginstal TERLIHAT + minta hak lewat JENDELA UAC
+/// (Windows: ShellExecuteEx verb "runas" — persis cara Windows
+/// memasang program yang butuh Administrator: jendela persetujuan
+/// muncul, pengguna klik "Ya", JENDELA PENGINSTAL STANDAR lalu berjalan
+/// sampai selesai). Tunggu dengan batas waktu; penginstal TIDAK
+/// dibunuh saat lewat batas (pengguna mungkin masih mengkliknya).
+fn jalankan_elevasi(path: &Path, args: &[&str], kode_ok: &[i32]) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, WAIT_FAILED};
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+        use windows_sys::Win32::UI::Shell::{
+            ShellExecuteExW, SHELLEXECUTEINFOW, SHELLEXECUTEINFOW_0, SEE_MASK_NOCLOSEPROCESS,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        fn lebar(s: &str) -> Vec<u16> {
+            s.encode_utf16().chain(std::iter::once(0)).collect()
+        }
+        let verb = lebar("runas");
+        let file = lebar(&path.to_string_lossy());
+        let params = lebar(&args.join(" "));
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS,
+            hwnd: std::ptr::null_mut(),
+            lpVerb: verb.as_ptr(),
+            lpFile: file.as_ptr(),
+            lpParameters: params.as_ptr(),
+            lpDirectory: std::ptr::null(),
+            nShow: SW_SHOWNORMAL as i32,
+            hInstApp: std::ptr::null_mut(),
+            lpIDList: std::ptr::null_mut(),
+            lpClass: std::ptr::null(),
+            hkeyClass: std::ptr::null_mut(),
+            dwHotKey: 0,
+            Anonymous: SHELLEXECUTEINFOW_0 {
+                hIcon: std::ptr::null_mut(),
+            },
+            hProcess: std::ptr::null_mut(),
+        };
+        if unsafe { ShellExecuteExW(&mut info) } == 0 {
+            let kode = unsafe { GetLastError() };
+            return Err(if kode == 1223 {
+                "Jendela persetujuan Administrator (UAC) DIBATALKAN \u{2014} tekan \
+                 PASANG SEKARANG lagi lalu klik \u{201c}Ya\u{201d} pada jendela yang muncul."
+                    .into()
+            } else if kode == 740 {
+                "Penginstal butuh hak Administrator tetapi permintaan elevasi \
+                 ditolak \u{2014} jalankan aplikasi sebagai Administrator lalu tekan \
+                 COBA PASANG LAGI."
+                    .into()
+            } else {
+                format!(
+                    "Gagal membuka penginstal dengan hak admin (kode {}): {}",
+                    kode,
+                    path.display()
+                )
+            });
+        }
+        if info.hProcess.is_null() {
+            // penginstal menyerahkan pekerjaan ke proses lain (tidak ada
+            // handle untuk ditunggu) — anggap pemasangan berjalan.
+            return Ok(());
+        }
+        let tenggat = std::time::Instant::now() + BATAS_PASANG;
+        loop {
+            let w = unsafe { WaitForSingleObject(info.hProcess, 1000) };
+            if w == WAIT_FAILED {
+                unsafe { CloseHandle(info.hProcess) };
+                return Err("Gagal menunggu penginstal berjalan.".into());
+            }
+            if w == 0 {
+                let mut kode: u32 = 0;
+                unsafe { GetExitCodeProcess(info.hProcess, &mut kode) };
+                unsafe { CloseHandle(info.hProcess) };
+                return if kode == 0 || kode_ok.contains(&(kode as i32)) {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "Penginstal berhenti dengan kode gagal ({}) \u{2014} bila \
+                         pemasangan tampak macet, tekan COBA PASANG LAGI.",
+                        kode
+                    ))
+                };
+            }
+            if std::time::Instant::now() >= tenggat {
+                // TIDAK membunuh penginstal — pengguna mungkin masih
+                // mengklik jendela penginstalnya; selesaikan di sana lalu
+                // tekan CEK ULANG.
+                unsafe { CloseHandle(info.hProcess) };
+                return Err(
+                    "Penginstal masih berjalan lebih dari 30 menit \u{2014} \
+                     selesaikan jendela penginstalnya (bila masih terbuka) \
+                     lalu tekan CEK ULANG."
+                        .into(),
+                );
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, args, kode_ok);
+        Err("Pemasangan terlihat (elevasi) hanya didukung di Windows.".into())
+    }
+}
+
+/// v2.92: jalankan penginstal KONSOL (rustup-init) pada JENDELA CMD BARU
+/// yang TERLIHAT — persis "install pada cmd seperti pada umumnya":
+/// keluaran rustup tampil, "-y" membuatnya berjalan otomatis tanpa
+/// diketik. Tunggu dengan batas waktu; tidak dibunuh saat lewat batas.
+fn jalankan_konsol(path: &Path, args: &[&str]) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        let mut c = Command::new(path);
+        c.args(args).stdin(Stdio::null());
+        c.creation_flags(CREATE_NEW_CONSOLE);
+        let mut anak = c
+            .spawn()
+            .map_err(|e| format!("Gagal menjalankan {}: {}", path.display(), e))?;
+        let tenggat = std::time::Instant::now() + BATAS_PASANG;
+        loop {
+            match anak.try_wait() {
+                Ok(Some(status)) => {
+                    return if status.success() {
+                        Ok(())
+                    } else {
+                        Err(format!(
+                            "Penginstal berhenti dengan kode gagal ({:?}) \u{2014} \
+                             lihat keluarannya di jendela cmd lalu tekan COBA PASANG LAGI.",
+                            status.code()
+                        ))
+                    };
+                }
+                Ok(None) => {
+                    if std::time::Instant::now() >= tenggat {
+                        return Err(
+                            "Penginstal masih berjalan lebih dari 30 menit \u{2014} \
+                             selesaikan jendela cmd-nya lalu tekan CEK ULANG."
+                                .into(),
+                        );
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                Err(e) => return Err(format!("Penginstal gagal berjalan: {}", e)),
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, args);
+        Err("Pemasangan konsol terlihat hanya didukung di Windows.".into())
+    }
+}
+
+/// Pasang WebView2 Runtime: unduh Evergreen Bootstrapper resmi Microsoft.
+/// Dua tahap (v2.92): senyap "/install /silent" (biasanya cukup — bisa
+/// per-pengguna); bila gagal / manual -> TERLIHAT "/install" + UAC.
+pub fn pasang_webview2(manual: bool) -> Result<(), String> {
     let tmp = berkas_tmp("MicrosoftEdgeWebview2Setup.exe");
     unduh_ke(URL_WEBVIEW2, &tmp)?;
-    jalankan_installer(&tmp, &["/install", "/silent"])?;
+    let r = pasang_dua_tahap(&tmp, "webview2", manual);
     let _ = std::fs::remove_file(&tmp);
-    Ok(())
+    r
 }
 
 /// v1.88: Pasang Visual C++ Redistributable (x64): unduh vc_redist.x64.exe
-/// resmi Microsoft lalu jalankan "/install /quiet /norestart". Kode 1638
-/// (sudah terpasang versi sama/lebih baru) & 3010 (sukses, butuh restart)
-/// dianggap BERHASIL. Penginstal BUTUH HAK ADMINISTRATOR — galat 740
-/// sudah diberi pesan petunjuk yang jelas.
-pub fn pasang_vcredist() -> Result<(), String> {
+/// resmi Microsoft. Dua tahap (v2.92): senyap "/install /quiet /norestart"
+/// (hanya jalan bila aplikasi sudah elevasi); bila gagal / manual ->
+/// TERLIHAT "/install /passive /norestart" + UAC — bilah kemajuan standar
+/// setelah klik "Ya". Kode 1638 (sudah terpasang versi sama/lebih baru) &
+/// 3010 (sukses, butuh restart) dianggap BERHASIL di kedua tahap.
+pub fn pasang_vcredist(manual: bool) -> Result<(), String> {
     let tmp = berkas_tmp("vc_redist.x64.exe");
     unduh_ke(URL_VCREDIST, &tmp)?;
-    jalankan_installer_ok(
-        &tmp,
-        &["/install", "/quiet", "/norestart"],
-        &[0, 1638, 3010],
-    )?;
+    let r = pasang_dua_tahap(&tmp, "vcredist", manual);
     let _ = std::fs::remove_file(&tmp);
-    Ok(())
+    r
 }
 
-/// Pasang Rust: unduh rustup-init.exe resmi lalu jalankan senyap
-/// "-y --profile minimal --default-toolchain stable" (per-pengguna,
-/// tidak butuh hak admin).
-pub fn pasang_rust() -> Result<(), String> {
+/// Pasang Rust: unduh rustup-init.exe resmi (per-pengguna, tanpa admin).
+/// Dua tahap (v2.92): senyap "-y --profile minimal --default-toolchain
+/// stable"; bila gagal / manual -> JENDELA CMD BARU menampilkan rustup
+/// bekerja (install pada cmd, seperti biasa).
+pub fn pasang_rust(manual: bool) -> Result<(), String> {
     let tmp = berkas_tmp("rustup-init.exe");
     unduh_ke(URL_RUSTUP, &tmp)?;
-    jalankan_installer(
-        &tmp,
-        &["-y", "--profile", "minimal", "--default-toolchain", "stable"],
-    )?;
+    let r = pasang_dua_tahap(&tmp, "rust", manual);
     let _ = std::fs::remove_file(&tmp);
-    Ok(())
+    r
 }
 
 /// Pasang Git: cari aset "Git-…-64-bit.exe" dari rilis resmi Git for
-/// Windows (api.github.com), unduh, jalankan "/VERYSILENT /NORESTART".
-pub fn pasang_git() -> Result<(), String> {
+/// Windows (api.github.com), unduh. Dua tahap (v2.92): senyap
+/// "/VERYSILENT /NORESTART"; bila gagal (Git default ke Program Files ->
+/// butuh admin) / manual -> TERLIHAT "/SILENT /NORESTART" + UAC — jendela
+/// kemajuan Inno Setup standar setelah klik "Ya".
+pub fn pasang_git(manual: bool) -> Result<(), String> {
     let teks = ureq::get(URL_GIT_API)
         .set("User-Agent", "Bli-updater")
         .set("Accept", "application/vnd.github+json")
@@ -907,9 +1193,9 @@ pub fn pasang_git() -> Result<(), String> {
         .ok_or_else(|| "Penginstal Git 64-bit tidak ditemukan pada rilis resmi.".to_string())?;
     let tmp = berkas_tmp("Git-setup-64bit.exe");
     unduh_ke(&url, &tmp)?;
-    jalankan_installer(&tmp, &["/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"])?;
+    let r = pasang_dua_tahap(&tmp, "git", manual);
     let _ = std::fs::remove_file(&tmp);
-    Ok(())
+    r
 }
 
 /// Baca JSON rilis GitHub dan cari browser_download_url aset penginstal
@@ -1438,17 +1724,53 @@ mod tests {
     #[test]
     fn test_pasang_alat_di_luar_windows() {
         // pada server uji CI (Linux) pemasangan otomatis menolak dengan
-        // pesan jelas, TIDAK panik / tidak menggantung.
+        // pesan jelas, TIDAK panik / tidak menggantung. v2.92: jalur
+        // manual (tombol PASANG SEKARANG) pun menolak sama di luar Windows.
         if !cfg!(windows) {
-            let e = pasang_alat("rust").unwrap_err();
+            let e = pasang_alat("rust", false).unwrap_err();
             assert!(e.contains("hanya didukung di Windows"));
-            let e = pasang_alat("webview2").unwrap_err();
+            let e = pasang_alat("webview2", false).unwrap_err();
             assert!(e.contains("hanya didukung di Windows"));
-            let e = pasang_alat("vcredist").unwrap_err();
+            let e = pasang_alat("vcredist", false).unwrap_err();
+            assert!(e.contains("hanya didukung di Windows"));
+            let e = pasang_alat("git", true).unwrap_err();
             assert!(e.contains("hanya didukung di Windows"));
         }
         // alat tak dikenal selalu ditolak
-        assert!(pasang_alat("bukan-alat").is_err());
+        assert!(pasang_alat("bukan-alat", false).is_err());
+        assert!(pasang_alat("bukan-alat", true).is_err());
+    }
+
+    #[test]
+    fn test_tahap_alat_dua_tahap() {
+        // v2.92: tabel dua tahap — TAHAP 1 senyap, TAHAP 2 TERLIHAT
+        // "seperti install biasa". Semua 4 alat dikenal; alat lain None.
+        for id in ID_ALAT {
+            let t = tahap_alat(id).unwrap_or_else(|| panic!("tahap alat {} hilang", id));
+            assert!(!t.senyap.is_empty(), "{}: argumen senyap kosong", id);
+            assert!(!t.terlihat.is_empty(), "{}: argumen terlihat kosong", id);
+        }
+        assert!(tahap_alat("bukan-alat").is_none());
+        // webview2: bootstrapper — senyap /install /silent, terlihat /install
+        let w = tahap_alat("webview2").unwrap();
+        assert!(w.senyap.contains(&"/silent"));
+        assert!(w.terlihat.contains(&"/install") && !w.terlihat.contains(&"/silent"));
+        assert!(!w.konsol, "webview2 dielevasi (UAC), bukan konsol");
+        // vcredist: /quiet senyap -> /passive terlihat; kode 1638/3010 OK
+        let v = tahap_alat("vcredist").unwrap();
+        assert!(v.senyap.contains(&"/quiet"));
+        assert!(v.terlihat.contains(&"/passive"));
+        assert!(v.kode_ok.contains(&1638) && v.kode_ok.contains(&3010));
+        assert!(!v.konsol);
+        // rust: rustup di JENDELA CMD BARU (konsol=true), argumen -y
+        let r = tahap_alat("rust").unwrap();
+        assert!(r.konsol, "rustup dipasang di jendela cmd terlihat");
+        assert!(r.senyap.contains(&"-y") && r.terlihat.contains(&"-y"));
+        // git: senyap /VERYSILENT -> terlihat /SILENT (jendela kemajuan Inno)
+        let g = tahap_alat("git").unwrap();
+        assert!(g.senyap.contains(&"/VERYSILENT"));
+        assert!(g.terlihat.contains(&"/SILENT") && !g.terlihat.contains(&"/VERYSILENT"));
+        assert!(!g.konsol);
     }
 
     #[test]
