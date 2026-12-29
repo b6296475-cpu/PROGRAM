@@ -124,11 +124,13 @@ pub fn run() {
                     info_box(&pesan);
                 }
                 Err(e) => {
+                    // ApiError tidak implement Display: pakai pesannya.
+                    let galat = e.message;
                     let pesan = format!(
                         "Rollback darurat ke '{}' GAGAL: {}\n\n\
                          Daftar cadangan ada di folder backup (app-<tanggal>).\n\
                          Nama cadangan yang sah: app-<tanggal-tersimpan> atau __bawaan__.",
-                        nama, e
+                        nama, galat
                     );
                     state.log_line("error", &pesan);
                     info_box(&pesan);
