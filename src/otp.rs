@@ -285,16 +285,13 @@ impl OtpStore {
 /// Id permintaan persetujuan acak (8 karakter heksadesimal — cukup panjang
 /// agar callback_data Telegram tidak mudah ditebak; 32 bit entropi dari
 /// getrandom). Dipakai sebagai callback_data "app:<id>" / "rej:<id>".
+/// v2.98 (blueprint Fase 1 — "Random token: fail closed"): tanpa cadangan
+/// deterministik — bila getrandom gagal, proses DIHENTIKAN (id ini penanda
+/// persetujuan pembaruan; id yang bisa diprediksi = persetujuan palsu).
 pub fn generate_id() -> String {
     let mut b = [0u8; 4];
-    if getrandom::fill(&mut b).is_err() {
-        // cadangan deterministik — hampir tidak pernah terpakai (sama pola
-        // dengan state::new_token).
-        let ms = crate::timefmt::now_ms();
-        let pid = std::process::id() as u64;
-        let seed = ms.rotate_left(16) ^ pid.wrapping_mul(2654435761);
-        b.copy_from_slice(&seed.to_le_bytes()[..4]);
-    }
+    getrandom::fill(&mut b)
+        .expect("GAGAL mendapat byte acak dari OS untuk id OTP — aplikasi dihentikan (fail closed, blueprint v2.98)");
     b.iter().map(|v| format!("{:02x}", v)).collect()
 }
 

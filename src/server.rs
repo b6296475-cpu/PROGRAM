@@ -206,6 +206,24 @@ fn handle_request(state: &Arc<AppState>, mut req: tiny_http::Request) {
     let method = req.method().as_str().to_string();
     let raw_url = req.url().to_string();
 
+    // v2.98 (blueprint Fase 1 — Validasi HTTP): server ini MILIK aplikasi
+    // lokal — permintaan yang menyertakan header Origin dari halaman web
+    // LAIN (situs/file:// di komputer pengguna) ditolak SEBELUM token &
+    // sebelum isi dibaca. Klien tanpa Origin (halaman aplikasi sendiri di
+    // WebView2 = http://127.0.0.1:PORT, alat uji, curl) tetap lolos —
+    // endpoint tetap dilindungi token X-NPB-Token seperti biasa.
+    let mut origin = String::new();
+    for h in req.headers() {
+        if h.field.equiv("Origin") {
+            origin = h.value.as_str().trim().to_string();
+            break;
+        }
+    }
+    if !origin.is_empty() && !origin_loopback(&origin) {
+        let _ = req.respond(origin_ditolak());
+        return;
+    }
+
     let mut token = String::new();
     for h in req.headers() {
         if h.field.equiv("X-NPB-Token") {
@@ -214,12 +232,15 @@ fn handle_request(state: &Arc<AppState>, mut req: tiny_http::Request) {
         }
     }
 
-    // baca isi permintaan (POST/PUT) dengan batas ukuran
+    // baca isi permintaan (POST/PUT) dengan batas ukuran PER ENDPOINT
+    // (v2.98 — blueprint Fase 1: ringan 64 MB, pemrosesan file 512 MB).
     let mut body: Vec<u8> = Vec::new();
     if method == "POST" || method == "PUT" {
-        let mut r = req.as_reader().take(api::BODY_LIMIT + 1);
+        let path_only = raw_url.split('?').next().unwrap_or("");
+        let batas = api::batas_body(&method, path_only);
+        let mut r = req.as_reader().take(batas + 1);
         let _ = r.read_to_end(&mut body);
-        if body.len() as u64 > api::BODY_LIMIT {
+        if body.len() as u64 > batas {
             let _ = req.respond(too_large());
             return;
         }
@@ -249,6 +270,33 @@ fn too_large() -> Response<std::io::Cursor<Vec<u8>>> {
     let v = serde_json::json!({ "error": "Isi permintaan terlalu besar", "code": "UnknownError" });
     Response::from_data(serde_json::to_vec(&v).unwrap_or_default())
         .with_status_code(413u16)
+        .with_header(content_type("application/json"))
+}
+
+/// v2.98: apakah Origin berasal dari aplikasi lokal (loopback)? Hanya
+/// http(s)://127.0.0.1:* / localhost:* / [::1]:* yang sah — origin lain
+// (situs luar, "null" dari file://) bukan pemilik server ini.
+fn origin_loopback(o: &str) -> bool {
+    let sisa = if let Some(r) = o.strip_prefix("http://") {
+        r
+    } else if let Some(r) = o.strip_prefix("https://") {
+        r
+    } else {
+        return false; // scheme lain / "null" (file://) — bukan aplikasi
+    };
+    let host = sisa.split(':').next().unwrap_or("");
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
+/// v2.98: balasan penolakan Origin (403) — pesan aman tanpa detail.
+fn origin_ditolak() -> Response<std::io::Cursor<Vec<u8>>> {
+    let v = serde_json::json!({
+        "error": "Permintaan dari halaman lain ditolak — server ini milik aplikasi lokal.",
+        "code": "SecurityError"
+    });
+    Response::from_data(serde_json::to_vec(&v).unwrap_or_default())
+        .with_status_code(403u16)
         .with_header(content_type("application/json"))
 }
 

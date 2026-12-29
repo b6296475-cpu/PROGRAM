@@ -394,18 +394,15 @@ impl AppState {
     }
 }
 
-/// Token acakah per-jalannya aplikasi (32 karakter heksadesimal).
+/// Token acak per-jalannya aplikasi (32 karakter heksadesimal).
+/// v2.98 (blueprint Fase 1 — Security, "Random token: fail closed"):
+/// generator acak aman (getrandom/OS) adalah SATU-SATUNYA sumber token —
+/// bila ia gagal, proses DIHENTIKAN, bukan jatuh ke cadangan deterministik
+/// waktu^PID yang bisa ditebak (token ini adalah kunci seluruh API lokal).
 pub fn new_token() -> String {
     let mut b = [0u8; 16];
-    if getrandom::fill(&mut b).is_err() {
-        // cadangan deterministik — hampir tidak pernah terpakai
-        let ms = crate::timefmt::now_ms();
-        let pid = std::process::id() as u64;
-        let a = ms ^ pid.rotate_left(32);
-        let c = ms.wrapping_mul(3).wrapping_add(pid.wrapping_mul(7));
-        b[..8].copy_from_slice(&a.to_le_bytes());
-        b[8..].copy_from_slice(&c.to_le_bytes());
-    }
+    getrandom::fill(&mut b)
+        .expect("GAGAL mendapat byte acak dari OS untuk token API — aplikasi dihentikan (fail closed, blueprint v2.98)");
     b.iter().map(|v| format!("{:02x}", v)).collect()
 }
 

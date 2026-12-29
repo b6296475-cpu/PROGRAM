@@ -1,8 +1,10 @@
 [package]
 name = "bli"
-# v2.97: TAMPILAN ELEGAN — lapisan CSS penyempurna menyeluruh (tipografi,
-# kartu kaca, tombol bercahaya, tabel, modal, login) tanpa mengubah layout.
-version = "2.97.0"
+# v2.98: BLUEPRINT Fase 0 + keamanan awal Fase 1 — inventaris endpoint &
+# pelacak (BLUEPRINT-STATUS.md); RNG fail-closed (fallback waktu^PID
+# dihapus), batas body per endpoint (ringan 64 MB / pemrosesan 512 MB),
+# guard Origin non-loopback 403 + uji negatif tests/security_flow.rs.
+version = "2.98.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

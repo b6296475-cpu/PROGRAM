@@ -34,8 +34,46 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
-/// Batas ukuran isi permintaan (512 MB — cukup untuk file hasil/XLSX besar).
+/// Batas ukuran isi permintaan BESAR (512 MB — cukup untuk file hasil/XLSX
+/// besar; hanya untuk endpoint pemrosesan file).
 pub const BODY_LIMIT: u64 = 512 * 1024 * 1024;
+
+/// v2.98 (blueprint Fase 1 — Validasi HTTP, "batas ukuran body per
+/// endpoint"): batas untuk endpoint RINGAN — semua endpoint yang hanya
+/// menerima parameter kecil (log/versi/otp/deteksi/cache/…). Permintaan
+/// liar ratusan MB ke endpoint ringan tidak pernah dibaca masuk memori.
+pub const BODY_LIMIT_RINGAN: u64 = 64 * 1024 * 1024;
+
+/// v2.98: batas ukuran isi permintaan PER ENDPOINT.
+/// Endpoint PEMROSESAN FILE (convert/kkso/dpddup/expdate/itb + PUT
+/// fs/write) menerima payload besar (isi CSV/DBF base64 utuh, XLSX hasil,
+/// rekaman riwayat lengkap) -> tetap BODY_LIMIT; SEMUA endpoint lain
+/// (log, versi, otp, deteksi, cache, update/*, fs/stat|list|read|…) hanya
+/// memuat parameter kecil -> BODY_LIMIT_RINGAN.
+/// `path` = jalur TANPA query (…?… sudah dibuang pemanggil).
+/// Uji CI bisa mengecilkan batas ringan lewat env BLI_BODY_LIMIT_RINGAN
+/// (byte) supaya kasus 413 teruji cepat tanpa memuat 64 MB.
+pub fn batas_body(method: &str, path: &str) -> u64 {
+    const BERAT: &[&str] = &[
+        "/api/convert/line00",
+        "/api/convert/perubahan",
+        "/api/kkso/process",
+        "/api/dpddup/process",
+        "/api/expdate/process",
+        "/api/itb/process",
+    ];
+    if (method == "PUT" && path == "/api/fs/write") || BERAT.contains(&path) {
+        return BODY_LIMIT;
+    }
+    if let Ok(v) = std::env::var("BLI_BODY_LIMIT_RINGAN") {
+        if let Ok(n) = v.trim().parse::<u64>() {
+            if n > 0 {
+                return n;
+            }
+        }
+    }
+    BODY_LIMIT_RINGAN
+}
 
 /// Balasan endpoint: JSON atau bytes mentah (+ header tambahan).
 pub enum Reply {
