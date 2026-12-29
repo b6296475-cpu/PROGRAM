@@ -233,14 +233,15 @@ fn uji_pembaruan_menyeluruh() {
         &format!("versi berubah: {}", t),
     );
 
-    println!("== F. rollback menyeluruh: pulihkan SEMUA file + exe ==");
+    println!("== F. rollback menyeluruh: pulihkan SEMUA file + exe (sesi sah — T11 v3.3) ==");
     // cadangan TERBARU = kondisi v2.50 (sebelum pemasangan ganti-host)
     let nama = baca_nama(&appdir.join("backup"))
         .into_iter()
         .filter(|n| n.starts_with("app-"))
         .max()
         .unwrap_or_default();
-    let r = srv.jpost("rollback", &format!("{{\"name\":\"{}\"}}", nama));
+    let sesi_f = srv.sesi_operator();
+    let r = srv.jpost("rollback", &srv.bs(&format!("{{\"name\":\"{}\"}}", nama), &sesi_f));
     pf.cek(
         r.text() == "{}",
         &format!("rollback ke {}", nama),
@@ -271,7 +272,7 @@ fn uji_pembaruan_menyeluruh() {
     );
 
     println!("== G. rollback ke bawaan exe: semua file pembaruan dibersihkan ==");
-    let r = srv.jpost("rollback", r#"{"name":"__bawaan__"}"#);
+    let r = srv.jpost("rollback", &srv.bs(r#"{"name":"__bawaan__"}"#, &sesi_f));
     pf.cek(
         r.text() == "{}",
         "rollback bawaan",

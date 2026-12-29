@@ -339,7 +339,7 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("chat id baru: {}", r.text()),
     );
 
-    println!("== R. rollback TETAP tanpa persetujuan (jalur pemulihan darurat) ==");
+    println!("== R. rollback kini digerbangi sesi sah peran APA PUN (blueprint T11, v3.3) ==");
     let nama = std::fs::read_dir(appdir.join("backup"))
         .map(|rd| {
             rd.filter_map(|e| e.ok())
@@ -350,11 +350,39 @@ fn uji_otp_persetujuan_pembaruan() {
         })
         .unwrap_or_default();
     let nama_str = nama.clone().unwrap_or_default();
+
+    // R1: TANPA sesi → ditolak 403 (dulu bebas total — temuan audit T11)
     let r = srv.jpost("rollback", &format!("{{\"name\":\"{}\"}}", nama_str));
     pf.cek(
+        r.status == 403 && r.text().contains("SesiDibutuhkan"),
+        &format!("rollback tanpa sesi ditolak 403 ({})", r.text()),
+        &format!("rollback tanpa sesi: {} {}", r.status, r.text()),
+    );
+
+    // R2: sesi OPERATOR (bukan admin) → SAH: operator boleh memulihkan
+    // (dasar blueprint: pemulihan tidak boleh cuma tergantung admin).
+    let r = srv.jpost("rollback", &srv.bs(&format!("{{\"name\":\"{}\"}}", nama_str), &ses_op));
+    pf.cek(
         r.text() == "{}",
-        &format!("rollback tanpa persetujuan jalan ({})", nama_str),
-        &format!("rollback: {} {}", r.status, r.text()),
+        &format!("rollback dengan sesi OPERATOR jalan ({})", nama_str),
+        &format!("rollback operator: {} {}", r.status, r.text()),
+    );
+
+    // R3: sesi ADMIN → juga sah.
+    let r = srv.jpost("rollback", &srv.bs(&format!("{{\"name\":\"{}\"}}", nama_str), &ses_adm));
+    pf.cek(
+        r.text() == "{}",
+        &format!("rollback dengan sesi ADMIN jalan ({})", nama_str),
+        &format!("rollback admin: {} {}", r.status, r.text()),
+    );
+
+    // R4: sesi SAMARAN → ditolak (kode SesiDibutuhkan; jalur darurat
+    // CLI --rollback terdokumentasi di BLUEPRINT-STATUS/CARA-KERJA-FITUR).
+    let r = srv.jpost("rollback", &srv.bs(&format!("{{\"name\":\"{}\"}}", nama_str), "token-palsu"));
+    pf.cek(
+        r.status == 403,
+        &format!("rollback sesi palsu ditolak ({})", r.text()),
+        &format!("rollback sesi palsu: {} {}", r.status, r.text()),
     );
 
     println!("== S. nonaktifkan oleh admin (dengan persetujuan) => apply bebas lagi ==");

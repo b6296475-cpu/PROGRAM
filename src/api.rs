@@ -143,6 +143,35 @@ fn sesi_admin_guard(state: &AppState, body: &[u8]) -> Option<Reply> {
     }
 }
 
+/// v3.3 (blueprint T11): gerbang SESI SAH peran APA PUN — dipakai
+/// /api/rollback. Dasar blueprint: endpoint pemulihan tidak boleh
+/// tergantung peran ADMIN saja (operator sah di lapangan juga berhak
+/// memulihkan versi saat versi berat jalan buruk), tetapi TIDAK lagi
+/// bebas total (temuan T11: siapa pun dengan token aplikasi bisa
+/// memutar balik versi). Jalur darurat TANPA sesi tetap ada lewat CLI:
+/// `Bli.exe --rollback <nama>` (lihat winapp.rs — terdokumentasi di
+/// BLUEPRINT-STATUS.md & CARA-KERJA-FITUR.txt).
+fn sesi_sah_guard(state: &AppState, body: &[u8]) -> Option<Reply> {
+    match crate::auth::cek(state, &sesi_dari_body(body)) {
+        Some(_) => None,
+        None => {
+            state.log_line(
+                "warn",
+                "DITOLAK: rollback butuh SESI SAH (peran apa pun) \u{2014} blueprint v3.3 T11; \
+                 jalur darurat: Bli.exe --rollback <nama>",
+            );
+            Some(err_reply(&ApiError {
+                status: 403,
+                code: "SesiDibutuhkan",
+                message: "Masuk dulu untuk memutar balik versi \u{2014} jalur darurat tanpa login: \
+                          jalankan  Bli.exe --rollback <nama cadangan>  dari Command Prompt \
+                          (lihat CARA-KERJA-FITUR.txt)."
+                    .into(),
+            }))
+        }
+    }
+}
+
 /// POST /api/auth/login {username, password} — verifikasi kredensial di
 /// BACKEND (akun\pengguna.json FOLDER DATA + akun tertanam; sandi = rantai
 /// sha256 3000 putaran persis frontend) lalu terbitkan token sesi.
@@ -1408,12 +1437,16 @@ fn api_deteksi_pasang(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
 }
 
 fn api_rollback(state: &AppState, body: &[u8]) -> Reply {
-    // v2.99: rollback SENGAJA tetap TANPA guard sesi — jalur PEMULIHAN
-    // DARURAT (bencana versi buruk) tidak boleh tergantung login/akun;
-    // justru harus hidup saat semuanya rusak (lihat uji R di
-    // tests/otp_flow.rs). Risiko dicatat sebagai temuan T11 di
-    // BLUEPRINT-STATUS.md — akan digerbangi sesi (peran APA PUN sah,
-    // bukan hanya admin) pada batch tersendiri.
+    // v3.3 (blueprint T11): rollback kini digerbangi SESI SAH (peran APA
+    // PUN — admin ATAU operator: keduanya berhak memulihkan versi saat
+    // versi berat berjalan buruk). Dulu (v2.99) SENGAJA bebas total
+    // (temuan audit: siapa pun dengan token aplikasi bisa memutar balik);
+    // jalur PEMULIHAN DARURAT tanpa sesi tetap TERSEDIA lewat CLI:
+    // `Bli.exe --rollback <nama>` dari Command Prompt (winapp.rs) —
+    // tetap hidup bila login/akun sendiri yang bermasalah.
+    if let Some(r) = sesi_sah_guard(state, body) {
+        return r;
+    }
     #[derive(Deserialize, Default)]
     struct RbBody {
         #[serde(default)]

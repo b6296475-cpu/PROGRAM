@@ -97,6 +97,45 @@ pub fn run() {
     let config_path = std::env::var_os("BLI_CONFIG")
         .map(PathBuf::from)
         .unwrap_or_else(|| local_dir.join("config.json"));
+
+    // v3.3 (blueprint T11): JALUR DARURAT rollback TANPA sesi —
+    // `Bli.exe --rollback <nama>` dari Command Prompt (atau
+    // `Bli.exe --rollback __bawaan__` untuk kembali ke versi bawaan exe).
+    // Berguna saat versi baru bermasalah SAMPAI UI tidak bisa dipakai /
+    // akun login bermasalah: rollback dijalankan SEBELUM jendela dibuka,
+    // lalu aplikasi lanjut menyala dengan versi yang dipulihkan.
+    // (Endpoint /api/rollback kini butuh sesi sah — peran apa pun —
+    // karena pemulihan lewat jalur biasa cukup dari operator/admin
+    // yang masuk; jalur CLI ini khusus keadaan darurat tanpa login.)
+    if let Some(pos) = std::env::args().position(|a| a == "--rollback") {
+        if let Some(nama) = std::env::args().nth(pos + 1) {
+            let state = std::sync::Arc::new(AppState::new(
+                crate::state::new_token(),
+                exe_dir.clone(),
+                config_path.clone(),
+            ));
+            match crate::update::rollback(&state, &nama) {
+                Ok(()) => {
+                    let pesan = format!(
+                        "Rollback darurat ke '{}' selesai \u{2014} aplikasi lanjut menyala.",
+                        nama
+                    );
+                    state.log_line("info", &pesan);
+                    info_box(&pesan);
+                }
+                Err(e) => {
+                    let pesan = format!(
+                        "Rollback darurat ke '{}' GAGAL: {}\n\n\
+                         Daftar cadangan ada di folder backup (app-<tanggal>).\n\
+                         Nama cadangan yang sah: app-<tanggal-tersimpan> atau __bawaan__.",
+                        nama, e
+                    );
+                    state.log_line("error", &pesan);
+                    info_box(&pesan);
+                }
+            }
+        }
+    }
     // folder data WebView2 (localStorage/IndexedDB aplikasi tersimpan di sini)
     let webview_data_dir = local_dir.join("WebViewData");
 

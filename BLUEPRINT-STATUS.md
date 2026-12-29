@@ -114,7 +114,7 @@ ditolak/logout/rate limit) + harness login sesi di tests/common.
 | T8 | Updater: SHA-pinned + validasi versi ada; checksum paket belum ditandatangani | PLANNED (Fase 4 — manifest tepercaya/tanda tangan) |
 | T9 | Benchmark performa (CSV/RAM/peak RSS) belum ada angka dasar tertulis | COMPLETED v3.2 — bin bench-dasar: dataset uji TETAP (LCG berbenih, tanpa tanggal berjalan), arsitektur induk/anak (tiap fitur di proses sendiri supaya VmHWM murni per fitur), 6 fitur mesin (line00, kkso, dpddup, expdate, perubahan, itb); uji tests/benchmark.rs menjaga bin jalan di CI tanpa asersi waktu; angka acuan di tabel 1e |
 | T10 | CI: build.yml memakai konten: write + push otomatis komit dist | PLANNED (Fase 4: pisahkan workflow test vs release, permission minimum) |
-| T11 | /api/rollback tetap tanpa guard sesi (audit v2.99): siapa pun dengan token aplikasi bisa memutar balik versi | PLANNED — SENGAJA ditunda: rollback = jalur PEMULIHAN DARURAT, harus hidup saat login/akun bermasalah; rencana: guard sesi peran APA PUN sah (bukan hanya admin) + pintu darurat terdokumentasi |
+| T11 | /api/rollback tetap tanpa guard sesi (audit v2.99): siapa pun dengan token aplikasi bisa memutar balik versi | COMPLETED v3.3 — sesi_sah_guard (api.rs): rollback kini butuh SESI SAH peran APA PUN (admin ATAU operator — keduanya sah: pemulihan versi tidak boleh tergantung admin saja; role JSON tetap tidak dipercaya). JALUR DARURAT tanpa sesi tetap ada: CLI `Bli.exe --rollback <nama>` (winapp.rs, dijalankan SEBELUM jendela dibuka, hasil di kotak pesan + log) — tetap hidup bila login/akun sendiri bermasalah; terdokumentasi di CARA-KERJA-FITUR.txt. Uji: otp_flow R1–R4 (tanpa sesi 403 / operator OK / admin OK / sesi palsu 403), api.rs 15–16 pakai sesi operator, update_flow F–G idem, api.rs nama-jahat: 403 gerbang dulu lalu 400 (dengan sesi) |
 | T12 | (turunan T6, audit v3.01) Frontend masih memverifikasi sandi sendiri dengan rantai sha256 dan hash lawas tetap tersimpan di akun\pengguna.json — offline brute-force hash lawas masih mungkin | PLANNED — setelah semua jalur yakin sesi backend: frontend mendelegasikan login penuh ke /api/auth/login, lalu hash lawas dihapus per pengguna saat migrasi Argon2id selesai (rekaman fp menandai siapa yang sudah) |
 
 ### 1e. Benchmark dasar (status: COMPLETED v3.2 — pintu masuk Fase 2)
@@ -160,7 +160,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 | Fase | Fokus | Status | Versi |
 |---|---|---|---|
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
-| 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia | COMPLETED (T1–T7); sisa PLANNED (T11 rollback, T12 delegasi login frontend) | v2.98–v3.01 |
+| 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback | COMPLETED (T1–T7, T11); sisa PLANNED (T12 delegasi login frontend) | v2.98–v3.01, v3.3 |
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | PLANNED (tunggu T9) | — |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
 | 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | PLANNED (T8, T10) | — |
@@ -184,7 +184,11 @@ Semua 24 suite (185 uji) wajib hijau sebelum rilis tiap batch.
    (rekaman bayangan; sisa frontend dicatat di T12).
 4. ~~Fase 0 lanjutan: T9 benchmark dasar~~ — SELESAI di v3.2
    (tabel angka acuan di 1e).
-5. (audit v2.99) T11: gerbang sesi untuk rollback — sesi peran APA PUN
-   sah (bukan hanya admin), jalur darurat CLI terdokumentasi.
+5. ~~(audit v2.99) T11: gerbang sesi untuk rollback~~ — SELESAI di
+   v3.3 (sesi peran apa pun + jalur darurat CLI --rollback).
 6. Fase 2 Performance (T9 selesai — angka dasar tersedia): mulai dari
    ITB (paling berat: ~2 dtk & 554 MB @10 ribu produk, lihat 1e).
+
+Riwayat batch terbaru:
+- v3.3 — Fase 1 T11: gerbang sesi rollback + jalur darurat CLI.
+- v3.2 — Fase 0 T9: benchmark dasar (tabel 1e).

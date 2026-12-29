@@ -424,8 +424,9 @@ fn uji_api_lengkap() {
         "file ditolak hilang",
     );
 
-    println!("== 15. rollback ke bawaan ==");
-    let r = srv.jpost("rollback", r#"{"name":"__bawaan__"}"#);
+    println!("== 15. rollback ke bawaan (dengan sesi sah — blueprint T11 v3.3) ==");
+    let sesi15 = srv.sesi_operator();
+    let r = srv.jpost("rollback", &srv.bs(r#"{"name":"__bawaan__"}"#, &sesi15));
     pf.cek(
         r.text() == "{}",
         &format!("rollback bawaan = {}", r.text()),
@@ -449,7 +450,7 @@ fn uji_api_lengkap() {
         .filter(|n| n.starts_with("app-") && n.contains(&pola_versi))
         .max()
         .unwrap_or_default();
-    let r = srv.jpost("rollback", &format!("{{\"name\":\"{}\"}}", nama));
+    let r = srv.jpost("rollback", &srv.bs(&format!("{{\"name\":\"{}\"}}", nama), &sesi15));
     pf.cek(
         r.text() == "{}",
         &format!("rollback {} = {}", nama, r.text()),
@@ -463,8 +464,14 @@ fn uji_api_lengkap() {
     );
     let r = srv.jpost("rollback", r#"{"name":"../jahat"}"#);
     pf.cek(
+        r.status == 403,
+        "rollback tanpa sesi ditolak gerbang (T11) sebelum validasi nama",
+        &format!("nama jahat tanpa sesi = {}", r.status),
+    );
+    let r = srv.jpost("rollback", &srv.bs(r#"{"name":"../jahat"}"#, &sesi15));
+    pf.cek(
         r.status == 400,
-        "nama cadangan jahat -> 400",
+        "nama cadangan jahat (dengan sesi) -> 400",
         &format!("nama jahat = {}", r.status),
     );
 

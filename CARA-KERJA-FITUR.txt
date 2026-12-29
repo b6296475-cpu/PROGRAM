@@ -297,6 +297,19 @@ LAIN-LAIN (BUKAN FITUR PROSES)
 ------------------------------
 - PEMBARUAN APLIKASI (tombol NPB NYELL / versi): cek, unduh,
   pasang, dan rollback - lihat file CARA-PAKAI.txt.
+- v3.3 - ROLLBACK BUTUH LOGIN (peran apa pun): tombol "kembali ke
+  cadangan" kini hanya jalan setelah MASUK (operator ATAU admin -
+  keduanya sah, karena memulihkan versi tidak boleh tergantung
+  admin saja). Tanpa login: ditolak dengan penjelasan.
+  JALUR DARURAT TANPA LOGIN (mis. versi baru rusak sampai layar
+  login tidak terbuka / akun bermasalah): tutup aplikasi lalu dari
+  Command Prompt di folder Bli.exe jalankan:
+      Bli.exe --rollback app-2026-12-29-1030
+  (nama cadangan ada di folder backup; atau
+      Bli.exe --rollback __bawaan__
+  untuk kembali ke versi bawaan bawaan exe). Rollback dijalankan
+  SEBELUM jendela dibuka, lalu aplikasi lanjut menyala dengan versi
+  yang dipulihkan; hasilnya (sukses/gagal) tampil di kotak pesan.
 - v2.97 - TAMPILAN ELEGAN: seluruh tampilan disegarkan (halaman
   login, menu utama, kartu fitur, tombol, tabel, statistik, modal,
   log proses) - tipografi modern, sudut lembut, bayangan berlapis,
