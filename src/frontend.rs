@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.98">
+<meta name="npb-version" content="v2.99">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -47,7 +47,14 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     if(!r.ok){var t=await r.text(),j=null;try{j=JSON.parse(t);}catch(e){}throw mkErr(j,r.status);}
     return r;
   }
-  async function pj(ep,body){return (await post(ep,body)).json();}
+  async function pj(ep,body){
+    /* v2.99 (blueprint T3): token SESI BACKEND otomatis menyertai SETIAP
+       permintaan — endpoint admin (update/apply, update/repo-set,
+       otp/config, otp/test, cache/*, rollback) kini memeriksa sesi ini,
+       bukan lagi field "role" JSON (yang bisa dipalsukan devtools). */
+    if(body&&typeof body==="object"&&!body.session&&window.__npbSesiBackend)body.session=window.__npbSesiBackend;
+    return (await post(ep,body)).json();
+  }
   function rel(parts){return parts.join("/");}
   function NFile(root,parts){this.kind="file";this.root=root;this.parts=parts;this.name=parts[parts.length-1];}
   NFile.prototype.getFile=async function(){
@@ -2374,7 +2381,24 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       if (mb) { mb.textContent = "MASUK"; mb.disabled = !!(window.__npbFolderNeeded && window.__npbFolderNeeded()); }
       uEl.value = u;
       var user = findUser(u);
-      if (user && user.h === hashPw(user.s, p)) { loginOk(user); return; }
+      if (user && user.h === hashPw(user.s, p)) {
+        loginOk(user);
+        /* v2.99 (blueprint T3): SESI BACKEND — setelah login frontend sah,
+           minta sesi ke backend (verifikasi kredensial di atas penyimpanan
+           akun yang sama) supaya aksi ADMIN (update/apply, repo-set,
+           otp/config, cache/*, rollback) diizinkan berdasarkan sesi,
+           bukan role JSON. Tidak memblokir login bila backend menolak —
+           aksi admin akan menampilkan pesan 403 AdminOnly yang jelas. */
+        window.__npbSesiBackend = "";
+        try {
+          pj("auth/login", { username: u, password: p }).then(function (r) {
+            if (r && r.session) window.__npbSesiBackend = r.session;
+          }).catch(function (e) {
+            try { audit("warn", "SESI BACKEND gagal: " + (e && e.message ? e.message : e) + " — aksi admin akan ditolak sampai masuk ulang."); } catch (eA) {}
+          });
+        } catch (eSesi) {}
+        return;
+      }
       fails++;
       audit("warn", "LOGIN GAGAL: " + u + (user ? " (sandi salah)" : " (user tidak ada)") + (akunReadErr ? " [folder akun: " + akunReadErr + "]" : (synced ? "" : " [folder akun belum terbaca]")));
       if (fails >= 5) {
@@ -2397,6 +2421,10 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
   function doLogout() {
     var u = currentUser();
     audit("info", "LOGOUT: " + (u ? u.u : "?"));
+    /* v2.99 (blueprint T3): hapus SESI BACKEND juga (token disuntik
+       otomatis oleh pj — logout idempoten). */
+    try { pj("auth/logout", {}).catch(function () {}); } catch (e) {}
+    window.__npbSesiBackend = "";
     clearSess();
     doLock();
   }

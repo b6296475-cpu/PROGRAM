@@ -28,3 +28,6 @@
 # v1.82: frontend kini bersumber dari Rust (src/frontend.rs) — file html
 # di sini hanyalah artefak ekstrak-frontend lokal, bukan sumber repo
 /assets/
+
+# core dump linker saat build (bukan sumber)
+core

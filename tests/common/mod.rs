@@ -73,6 +73,35 @@ pub fn http(port: u16, method: &str, url: &str, headers: &[(&str, &str)], body: 
     Resp { status, headers, body }
 }
 
+/// v2.99 (blueprint T3) — akun khusus uji CI: sandi DIKETAHUI uji.
+/// Hash dihitung runtime dengan mesin yang sama dengan produksi
+/// (bli::auth::hash_pw) sehingga jalur verifikasi nyata teruji.
+pub const UJI_ADMIN_USER: &str = "adminuji";
+pub const UJI_ADMIN_SANDI: &str = "sandi-admin-uji";
+pub const UJI_OP_USER: &str = "operatoruji";
+pub const UJI_OP_SANDI: &str = "sandi-op-uji";
+
+/// Tulis (sekali per proses uji) daftar akun uji dan kembalikan
+/// jalurnya — dipasang ke env BLI_TEST_AKUN_JSON oleh spawn_di.
+/// Format {users:[...]} PERSIS akun\pengguna.json produksi.
+fn tulis_akun_uji() -> PathBuf {
+    let p = std::env::temp_dir().join(format!("bli-akun-uji-{}.json", std::process::id()));
+    if !p.exists() {
+        let garam = "garam-uji-01";
+        let txt = format!(
+            r#"{{"users":[{{"u":"{}","n":"Admin Uji","r":"admin","s":"{}","h":"{}"}},{{"u":"{}","n":"Operator Uji","r":"operator","s":"{}","h":"{}"}}]}}"#,
+            UJI_ADMIN_USER,
+            garam,
+            bli::auth::hash_pw(garam, UJI_ADMIN_SANDI),
+            UJI_OP_USER,
+            garam,
+            bli::auth::hash_pw(garam, UJI_OP_SANDI),
+        );
+        std::fs::write(&p, txt).expect("gagal menulis daftar akun uji");
+    }
+    p
+}
+
 /// Pencatat jumlah laporan PASS/FAIL ala skrip shell lama.
 pub struct PassFail {
     pub pass: usize,
@@ -150,6 +179,10 @@ impl Server {
         cmd.arg(port.to_string())
             .env("BLI_APP_DIR", app_dir)
             .env("BLI_CONFIG", test_dir.join("config.json"))
+            // v2.99 (blueprint T3): tiap server uji otomatis dapat daftar
+            // akun uji (admin + operator, sandi diketahui) lewat seam env
+            // — backend kini menerima /api/auth/login sungguhan.
+            .env("BLI_TEST_AKUN_JSON", tulis_akun_uji())
             .stdout(std::process::Stdio::from(log_file))
             .stderr(std::process::Stdio::null());
         for (k, v) in env_tambahan {
@@ -209,6 +242,49 @@ impl Server {
     /// POST JSON ke /api/<endpoint> — hanya status.
     pub fn jcode(&self, endpoint: &str, body: &str) -> u16 {
         self.jpost(endpoint, body).status
+    }
+
+    /// v2.99 (T3): login backend lewat /api/auth/login — kembalikan
+    /// token sesi (32 heksadesimal). Panik bila gagal: akun uji harus
+    /// selalu bisa masuk.
+    pub fn login(&self, user: &str, sandi: &str) -> String {
+        let r = self.jpost(
+            "auth/login",
+            &format!(r#"{{"username":"{}","password":"{}"}}"#, user, sandi),
+        );
+        let j = r.json();
+        let s = j["session"].as_str().unwrap_or("").to_string();
+        assert!(
+            r.status == 200 && !s.is_empty(),
+            "login uji ({}) gagal: {} {}",
+            user,
+            r.status,
+            r.text()
+        );
+        s
+    }
+
+    /// Token sesi admin uji (login penuh lewat backend).
+    pub fn sesi_admin(&self) -> String {
+        self.login(UJI_ADMIN_USER, UJI_ADMIN_SANDI)
+    }
+
+    /// Token sesi operator uji (login penuh lewat backend).
+    pub fn sesi_operator(&self) -> String {
+        self.login(UJI_OP_USER, UJI_OP_SANDI)
+    }
+
+    /// Gabungkan token sesi ke body JSON sebagai field "session" —
+    /// cermin apa yang pj() frontend lakukan untuk tiap permintaan.
+    /// Body bukan objek JSON diganti {}.
+    pub fn bs(&self, body: &str, sesi: &str) -> String {
+        let mut v: serde_json::Value =
+            serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
+        if !v.is_object() {
+            v = serde_json::json!({});
+        }
+        v["session"] = serde_json::json!(sesi);
+        v.to_string()
     }
 
     /// GET path bebas tanpa token.

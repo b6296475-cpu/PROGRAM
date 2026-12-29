@@ -25,6 +25,9 @@ fn uji_hapus_cache() {
     let mut pf = PassFail::new();
     let mut srv = Server::spawn("cache", &[]);
     let app = &srv.app_dir;
+    // v2.99 (blueprint T3): gerbang kini lewat SESI BACKEND sungguhan.
+    let ses_adm = srv.sesi_admin();
+    let ses_op = srv.sesi_operator();
 
     // ---- struktur sampah + struktur penting ----
     // paket pembaruan lama + file ditolak
@@ -50,7 +53,7 @@ fn uji_hapus_cache() {
     std::fs::write(app.join("error-log.txt"), vec![b'l'; 2048]).unwrap();
 
     println!("== A. non-admin ditolak 403 AdminOnly ==");
-    let r = srv.jpost("cache/clean", r#"{ "role": "operator" }"#);
+    let r = srv.jpost("cache/clean", &srv.bs("{}", &ses_op));
     pf.cek(r.status == 403, "operator -> 403", &format!("status = {}", r.status));
     pf.cek(
         r.json()["code"].as_str() == Some("AdminOnly"),
@@ -65,7 +68,7 @@ fn uji_hapus_cache() {
     );
 
     println!("== B. admin: bersihkan + laporan ==");
-    let r = srv.jpost("cache/clean", r#"{ "role": "admin" }"#);
+    let r = srv.jpost("cache/clean", &srv.bs("{}", &ses_adm));
     pf.cek(r.status == 200, "admin -> 200", &format!("status = {}", r.status));
     let j = r.json();
     let kats = j["kategori"].as_array().cloned().unwrap_or_default();
@@ -116,7 +119,7 @@ fn uji_hapus_cache() {
     );
 
     println!("== E. bersihkan kedua kali: idempoten ==");
-    let r = srv.jpost("cache/clean", r#"{ "role": "admin" }"#);
+    let r = srv.jpost("cache/clean", &srv.bs("{}", &ses_adm));
     pf.cek(r.status == 200, "kali kedua tetap 200", &format!("status = {}", r.status));
     let j = r.json();
     pf.cek(
@@ -179,20 +182,19 @@ fn uji_hapus_cache_v194() {
     std::fs::write(app.join("Bli.exe"), b"exe").unwrap();
 
     let mut srv = Server::spawn_di("cache194", &test_dir, &app, &[]);
+    let ses_adm = srv.sesi_admin();
+    let ses_op = srv.sesi_operator();
 
     println!("== A. non-admin ditolak di preview/clean/progress ==");
     for ep in ["cache/preview", "cache/progress"] {
-        let r = srv.jpost(ep, r#"{ "role": "operator" }"#);
+        let r = srv.jpost(ep, &srv.bs("{}", &ses_op));
         pf.cek(
             r.status == 403 && r.json()["code"].as_str() == Some("AdminOnly"),
             &format!("operator {} -> 403 AdminOnly", ep),
             &format!("operator {} tidak ditolak (status {})", ep, r.status),
         );
     }
-    let r = srv.jpost(
-        "cache/clean",
-        r#"{ "role": "operator", "keep": [] }"#,
-    );
+    let r = srv.jpost("cache/clean", &srv.bs(r#"{ "keep": [] }"#, &ses_op));
     pf.cek(
         r.status == 403 && r.json()["code"].as_str() == Some("AdminOnly"),
         "operator clean (gaya baru) -> 403 AdminOnly",
@@ -200,7 +202,7 @@ fn uji_hapus_cache_v194() {
     );
 
     println!("== B. pratinjau folder data utama ==");
-    let r = srv.jpost("cache/preview", r#"{ "role": "admin" }"#);
+    let r = srv.jpost("cache/preview", &srv.bs("{}", &ses_adm));
     pf.cek(r.status == 200, "preview admin -> 200", &format!("status = {}", r.status));
     let j = r.json();
     pf.cek(
@@ -226,19 +228,19 @@ fn uji_hapus_cache_v194() {
     println!("== C. nama keep jahil ditolak 400 ==");
     let r = srv.jpost(
         "cache/clean",
-        r#"{ "role": "admin", "keep": ["../jahil"], "sampahAplikasi": true }"#,
+        &srv.bs(r#"{ "keep": ["../jahil"], "sampahAplikasi": true }"#, &ses_adm),
     );
     pf.cek(r.status == 400, "keep '../jahil' -> 400", &format!("status = {}", r.status));
     let r = srv.jpost(
         "cache/clean",
-        r#"{ "role": "admin", "keep": ["a/b"], "sampahAplikasi": true }"#,
+        &srv.bs(r#"{ "keep": ["a/b"], "sampahAplikasi": true }"#, &ses_adm),
     );
     pf.cek(r.status == 400, "keep 'a/b' -> 400", &format!("status = {}", r.status));
 
     println!("== D. mulai pekerjaan: lindungi 'PENTING' (huruf beda) ==");
     let r = srv.jpost(
         "cache/clean",
-        r#"{ "role": "admin", "keep": ["PENTING"], "sampahAplikasi": true }"#,
+        &srv.bs(r#"{ "keep": ["PENTING"], "sampahAplikasi": true }"#, &ses_adm),
     );
     pf.cek(r.status == 200, "clean gaya baru -> 200", &format!("status = {}", r.status));
     pf.cek(
@@ -251,7 +253,7 @@ fn uji_hapus_cache_v194() {
     let mulai = std::time::Instant::now();
     let selesai;
     loop {
-        let r = srv.jpost("cache/progress", r#"{ "role": "admin" }"#);
+        let r = srv.jpost("cache/progress", &srv.bs("{}", &ses_adm));
         let j = r.json();
         if j["jalan"].as_bool() == Some(false) {
             selesai = j;
@@ -334,7 +336,7 @@ fn uji_hapus_cache_v194() {
     );
 
     println!("== H. panggilan gaya v1.93 lama tetap sinkron ==");
-    let r = srv.jpost("cache/clean", r#"{ "role": "admin" }"#);
+    let r = srv.jpost("cache/clean", &srv.bs("{}", &ses_adm));
     pf.cek(r.status == 200, "gaya lama -> 200", &format!("status = {}", r.status));
     let j = r.json();
     pf.cek(

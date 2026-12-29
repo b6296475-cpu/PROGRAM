@@ -1,10 +1,13 @@
 [package]
 name = "bli"
-# v2.98: BLUEPRINT Fase 0 + keamanan awal Fase 1 — inventaris endpoint &
-# pelacak (BLUEPRINT-STATUS.md); RNG fail-closed (fallback waktu^PID
-# dihapus), batas body per endpoint (ringan 64 MB / pemrosesan 512 MB),
-# guard Origin non-loopback 403 + uji negatif tests/security_flow.rs.
-version = "2.98.0"
+# v2.99: BLUEPRINT Fase 1 temuan T3 — SESI BACKEND: /api/auth/login
+# memverifikasi kredensial di backend (sandi rantai sha256 3000 putaran
+# PERSIS mesin frontend, akun\pengguna.json + akun tertanam) lalu
+# menerbitkan token sesi; endpoint sensitif (update/repo-set, otp/config,
+# otp/test, cache/*, update/apply bypass) kini memeriksa SESI, bukan
+# field "role" JSON yang bisa dipalsukan. (v2.98: RNG fail-closed, batas
+# body per endpoint, guard Origin — lihat BLUEPRINT-STATUS.md.)
+version = "2.99.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
@@ -24,6 +27,9 @@ getrandom = "0.3"
 # v1.83: kirim OTP persetujuan pembaruan ke Telegram Bot API lewat HTTPS
 # (ureq = klien HTTP sinkron ringan, TLS rustls — cocok dengan gaya tiny_http).
 ureq = { version = "2", default-features = false, features = ["tls"] }
+# v2.99 (blueprint T3): verifikasi sandi di backend — sha256 rantai 3000
+# putaran PERSIS mesin frontend (lihat src/auth.rs).
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 tao = "0.38"

@@ -108,6 +108,10 @@ fn spawn_dengan_tiruan(tag: &str, port_tiruan: u16) -> Server {
 #[test]
 fn uji_link_admin_saja() {
     let srv = Server::spawn("link-admin", &[]);
+    // v2.99 (T3): login backend SUNGGUHAN — peran kini diverifikasi dari
+    // sesi server, bukan field "role" JSON yang bisa dipalsukan.
+    let ses_adm = srv.sesi_admin();
+    let ses_op = srv.sesi_operator();
 
     // awal: belum ada link tersimpan — operator hanya melihat kosong
     let r = srv.jpost("update/repo", "{}");
@@ -115,13 +119,18 @@ fn uji_link_admin_saja() {
     assert_eq!(r.json()["repo"], serde_json::json!(""));
 
     // OPERATOR mencoba memasang => 403 AdminOnly (link hanya admin)
-    let r = srv.jpost("update/repo-set", r#"{"repo":"u/r","role":"operator"}"#);
+    let r = srv.jpost("update/repo-set", &srv.bs(r#"{"repo":"u/r"}"#, &ses_op));
     assert_eq!(r.status, 403, "{}", r.text());
     assert!(r.ada("AdminOnly"), "harus AdminOnly: {}", r.text());
 
-    // tanpa role => 403 juga (bukan admin)
+    // tanpa sesi => 403 juga (belum login backend)
     let r = srv.jpost("update/repo-set", r#"{"repo":"u/r"}"#);
     assert_eq!(r.status, 403, "{}", r.text());
+
+    // role:"admin" PALSU tanpa sesi => tetap 403 (peran frontend tak dipercaya)
+    let r = srv.jpost("update/repo-set", r#"{"repo":"u/r","role":"admin"}"#);
+    assert_eq!(r.status, 403, "{}", r.text());
+    assert!(r.ada("AdminOnly"), "role palsu harus ditolak: {}", r.text());
 
     // link tetap kosong setelah penolakan
     let r = srv.jpost("update/repo", "{}");
@@ -130,7 +139,7 @@ fn uji_link_admin_saja() {
     // ADMIN memasang alamat lengkap (.git) => dinormalisasi jadi "u/r"
     let r = srv.jpost(
         "update/repo-set",
-        r#"{"repo":"https://github.com/u/r.git","role":"admin"}"#,
+        &srv.bs(r#"{"repo":"https://github.com/u/r.git"}"#, &ses_adm),
     );
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(r.json()["repo"], serde_json::json!("u/r"));
@@ -149,13 +158,16 @@ fn uji_link_admin_saja() {
     assert_eq!(r.json()["repo"], serde_json::json!("u/r"));
 
     // alamat SALAH ditolak 400 — link terpasang TIDAK berubah
-    let r = srv.jpost("update/repo-set", r#"{"repo":"repo tidak valid!","role":"admin"}"#);
+    let r = srv.jpost(
+        "update/repo-set",
+        &srv.bs(r#"{"repo":"repo tidak valid!"}"#, &ses_adm),
+    );
     assert_eq!(r.status, 400, "{}", r.text());
     let r = srv.jpost("update/repo", "{}");
     assert_eq!(r.json()["repo"], serde_json::json!("u/r"));
 
     // ADMIN menghapus link (string kosong)
-    let r = srv.jpost("update/repo-set", r#"{"repo":"","role":"admin"}"#);
+    let r = srv.jpost("update/repo-set", &srv.bs(r#"{"repo":""}"#, &ses_adm));
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(r.json()["repo"], serde_json::json!(""));
     let r = srv.jpost("update/repo", "{}");
@@ -167,8 +179,9 @@ fn uji_link_repo_tersimpan_dipaksa() {
     let port = jalankan_tiruan();
     let srv = spawn_dengan_tiruan("link-paksa", port);
 
-    // admin memasang link tersimpan u/r
-    let r = srv.jpost("update/repo-set", r#"{"repo":"u/r","role":"admin"}"#);
+    // admin memasang link tersimpan u/r (v2.99: lewat sesi backend)
+    let ses_adm = srv.sesi_admin();
+    let r = srv.jpost("update/repo-set", &srv.bs(r#"{"repo":"u/r"}"#, &ses_adm));
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(r.json()["repo"], serde_json::json!("u/r"));
 

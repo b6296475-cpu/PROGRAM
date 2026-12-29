@@ -111,6 +111,83 @@ fn parse_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, ApiError
         .map_err(|e| ApiError::bad_request(format!("Parameter tidak valid: {}", e)))
 }
 
+/// v2.99: ambil token SESI BACKEND dari field `session` pada body JSON
+/// (frontend menyuntikkannya otomatis lewat pj() ke setiap permintaan).
+fn sesi_dari_body(body: &[u8]) -> String {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.get("session").and_then(|s| s.as_str()).map(|s| s.to_string()))
+        .unwrap_or_default()
+}
+
+/// v2.99 (blueprint T3): gerbang ADMIN berbasis SESI BACKEND — bukan
+/// lagi role dari JSON request. Some(reply-403) bila sesi tidak sah /
+/// bukan admin; None = lolos. Kriteria blueprint: "Role yang dimanipulasi
+/// di browser tidak dapat memberi hak admin."
+fn sesi_admin_guard(state: &AppState, body: &[u8]) -> Option<Reply> {
+    match crate::auth::cek(state, &sesi_dari_body(body)) {
+        Some(s) if s.role.trim().eq_ignore_ascii_case("admin") => None,
+        _ => {
+            state.log_line(
+                "warn",
+                "DITOLAK: aksi butuh SESI ADMIN backend (role pada JSON tidak lagi dipercaya — blueprint v2.99 T3)",
+            );
+            Some(err_reply(&ApiError {
+                status: 403,
+                code: "AdminOnly",
+                message: "Aksi ini hanya untuk ADMIN \u{2014} masuk ulang sebagai ADMIN lalu ulangi \
+                          (bila pesan terus muncul, perbarui aplikasi)."
+                    .into(),
+            }))
+        }
+    }
+}
+
+/// POST /api/auth/login {username, password} — verifikasi kredensial di
+/// BACKEND (akun\pengguna.json FOLDER DATA + akun tertanam; sandi = rantai
+/// sha256 3000 putaran persis frontend) lalu terbitkan token sesi.
+/// Balasan: {ok, session, role, user, nama} atau 403 AuthError.
+fn api_auth_login(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct LoginBody {
+        #[serde(default)]
+        username: String,
+        #[serde(default)]
+        password: String,
+    }
+    let b: LoginBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    match crate::auth::login(state, b.username.trim(), &b.password) {
+        Ok((token, sesi)) => {
+            state.log_line(
+                "info",
+                &format!("LOGIN backend ok: {} ({})", sesi.user, sesi.role),
+            );
+            Reply::ok_json(json!({
+                "ok": true, "session": token, "role": sesi.role,
+                "user": sesi.user, "nama": sesi.nama,
+            }))
+        }
+        Err(m) => {
+            state.log_line("warn", &format!("LOGIN backend GAGAL: {}", b.username.trim()));
+            Reply::Json(403, json!({ "ok": false, "error": m, "code": "AuthError" }))
+        }
+    }
+}
+
+/// POST /api/auth/logout — hapus sesi (token dari field `session`).
+/// Idempoten: selalu {ok:true}.
+fn api_auth_logout(state: &AppState, body: &[u8]) -> Reply {
+    let t = sesi_dari_body(body);
+    let ada = crate::auth::logout(state, &t);
+    if ada {
+        state.log_line("info", "LOGOUT backend: sesi dihapus");
+    }
+    Reply::ok_json(json!({ "ok": true }))
+}
+
 fn base_and_rel(state: &AppState, root: &str, path: &str) -> Result<(PathBuf, PathBuf), ApiError> {
     let base = state.resolve_root(root)?;
     let rel = sanitize_rel_path(path)?;
@@ -129,6 +206,13 @@ pub fn handle_api(
 ) -> Reply {
     match (method, path) {
         ("POST", "/api/config") => api_config(state),
+        // v2.99 (blueprint T3): SESI BACKEND — login menerbitkan token sesi
+        // (verifikasi kredensial DI BACKEND atas penyimpanan akun yang sama
+        // dengan frontend); logout menghapusnya. Endpoint sensitif kini
+        // memeriksa token sesi (field `session` pada body), bukan lagi
+        // `role` dari JSON (bisa dipalsukan lewat devtools).
+        ("POST", "/api/auth/login") => api_auth_login(state, body),
+        ("POST", "/api/auth/logout") => api_auth_logout(state, body),
         ("POST", "/api/release") => {
             state.clear_main_folder();
             state.log_line("info", "Folder data utama dilupakan (release)");
@@ -556,12 +640,13 @@ fn api_log(state: &AppState, body: &[u8]) -> Reply {
 /// perilaku lama berlaku (kompatibel exe/halaman versi sebelumnya).
 fn api_update_apply(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize, Default)]
-    struct ApplyBody {
-        #[serde(default)]
-        role: String,
-    }
-    let b: ApplyBody = parse_body(body).unwrap_or_default();
-    let admin = b.role.trim().eq_ignore_ascii_case("admin");
+    struct ApplyBody {}
+    let _b: ApplyBody = parse_body(body).unwrap_or_default();
+    // v2.99 (blueprint T3): "admin" kini berarti SESI ADMIN backend yang sah
+    // — role pada JSON tidak lagi bisa melewati persetujuan Telegram.
+    let admin = crate::auth::cek(state, &sesi_dari_body(body))
+        .map(|s| s.role.trim().eq_ignore_ascii_case("admin"))
+        .unwrap_or(false);
     if state.otp_enabled() {
         if admin {
             state.log_line(
@@ -668,26 +753,15 @@ fn api_update_repo_set(state: &AppState, body: &[u8]) -> Reply {
     struct RepoBody {
         #[serde(default)]
         repo: String,
-        #[serde(default)]
-        role: String,
+    }
+    // v2.99 (blueprint T3): hanya SESI ADMIN backend — role JSON diabaikan.
+    if let Some(r) = sesi_admin_guard(state, body) {
+        return r;
     }
     let b: RepoBody = match parse_body(body) {
         Ok(b) => b,
         Err(e) => return err_reply(&e),
     };
-    if !b.role.trim().eq_ignore_ascii_case("admin") {
-        state.log_line(
-            "warn",
-            "Pemasangan link pembaruan DITOLAK: hanya ADMIN yang boleh (tombol PENGATURAN)",
-        );
-        return err_reply(&ApiError {
-            status: 403,
-            code: "AdminOnly",
-            message: "Link pembaruan GitHub hanya dapat dipasang oleh ADMIN \u{2014} lewat tombol \
-                     PENGATURAN di menu akun (khusus admin)."
-                .into(),
-        });
-    }
     let minta = b.repo.trim();
     if minta.is_empty() {
         state.set_gh_repo("");
@@ -755,38 +829,14 @@ fn env_u64(nama: &str, bawaan: u64) -> u64 {
     std::env::var(nama).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(bawaan)
 }
 
-/// Gerbang peran HAPUS CACHE (v1.93/v1.94) — hanya ADMIN. Dipakai
-/// preview/clean/progress; pola penolakan sama seperti /api/otp/config.
-fn cache_tolak_non_admin(state: &AppState) -> Option<Reply> {
-    state.log_line(
-        "warn",
-        "HAPUS CACHE DITOLAK: hanya ADMIN yang boleh (tombol PENGATURAN)",
-    );
-    Some(err_reply(&ApiError {
-        status: 403,
-        code: "AdminOnly",
-        message: "Hapus cache hanya dapat dilakukan oleh ADMIN \u{2014} lewat tombol \
-                 PENGATURAN di menu akun (khusus admin)."
-            .into(),
-    }))
-}
-
 /// POST /api/cache/preview {role} — v1.94: PRATINJAU isi folder data
 /// utama yang sebelumnya dipilih pengguna (root "main" dari config).
 /// Dipakai dialog HAPUS CACHE untuk menampilkan daftar folder/file +
 /// centang "TIDAK boleh dihapus". Non-admin ditolak 403 AdminOnly.
 fn api_cache_preview(state: &AppState, body: &[u8]) -> Reply {
-    #[derive(Deserialize, Default)]
-    struct PrevBody {
-        #[serde(default)]
-        role: String,
-    }
-    let b: PrevBody = match parse_body(body) {
-        Ok(b) => b,
-        Err(e) => return err_reply(&e),
-    };
-    if !b.role.trim().eq_ignore_ascii_case("admin") {
-        return cache_tolak_non_admin(state).unwrap();
+    // v2.99 (blueprint T3): hanya SESI ADMIN backend — role JSON diabaikan.
+    if let Some(r) = sesi_admin_guard(state, body) {
+        return r;
     }
     Reply::ok_json(crate::cache::pratinjau(state))
 }
@@ -796,17 +846,9 @@ fn api_cache_preview(state: &AppState, body: &[u8]) -> Reply {
 /// sedang dihapus, laporan lengkap setelah selesai). Dipantau frontend
 /// untuk NOTIF "% proses menghapus sampah". Non-admin ditolak.
 fn api_cache_progress(state: &AppState, body: &[u8]) -> Reply {
-    #[derive(Deserialize, Default)]
-    struct ProgBody {
-        #[serde(default)]
-        role: String,
-    }
-    let b: ProgBody = match parse_body(body) {
-        Ok(b) => b,
-        Err(e) => return err_reply(&e),
-    };
-    if !b.role.trim().eq_ignore_ascii_case("admin") {
-        return cache_tolak_non_admin(state).unwrap();
+    // v2.99 (blueprint T3): hanya SESI ADMIN backend — role JSON diabaikan.
+    if let Some(r) = sesi_admin_guard(state, body) {
+        return r;
     }
     Reply::ok_json(crate::cache::status_pekerjaan(state))
 }
@@ -829,10 +871,12 @@ fn api_cache_progress(state: &AppState, body: &[u8]) -> Reply {
 /// SINKRON dengan laporan lama (frontend v1.93 tetap berfungsi).
 /// Permintaan non-admin ditolak 403 AdminOnly (pola /api/otp/config).
 fn api_cache_clean(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
+    // v2.99 (blueprint T3): hanya SESI ADMIN backend — role JSON diabaikan.
+    if let Some(r) = sesi_admin_guard(state, body) {
+        return r;
+    }
     #[derive(Deserialize, Default)]
     struct CleanBody {
-        #[serde(default)]
-        role: String,
         /// v1.94: nama anak folder data utama yang TIDAK boleh dihapus.
         #[serde(default)]
         keep: Option<Vec<String>>,
@@ -844,9 +888,6 @@ fn api_cache_clean(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
         Ok(b) => b,
         Err(e) => return err_reply(&e),
     };
-    if !b.role.trim().eq_ignore_ascii_case("admin") {
-        return cache_tolak_non_admin(state).unwrap();
-    }
 
     match (b.keep, b.sampah_aplikasi) {
         // ---- gaya v1.93 lama: sinkron + laporan lengkap ----
@@ -916,26 +957,15 @@ fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
         bot_token: String,
         #[serde(default, rename = "chatId")]
         chat_id: String,
-        #[serde(default)]
-        role: String,
+    }
+    // v2.99 (blueprint T3): hanya SESI ADMIN backend — role JSON diabaikan.
+    if let Some(r) = sesi_admin_guard(state, body) {
+        return r;
     }
     let b: CfgBody = match parse_body(body) {
         Ok(b) => b,
         Err(e) => return err_reply(&e),
     };
-    if !b.role.trim().eq_ignore_ascii_case("admin") {
-        state.log_line(
-            "warn",
-            "Perubahan konfigurasi persetujuan DITOLAK: hanya ADMIN yang boleh (tombol PENGATURAN)",
-        );
-        return err_reply(&ApiError {
-            status: 403,
-            code: "AdminOnly",
-            message: "Pengaturan Telegram hanya dapat diubah oleh ADMIN \u{2014} lewat tombol \
-                     PENGATURAN di menu akun (khusus admin)."
-                .into(),
-        });
-    }
     let tok = b.bot_token.trim().to_string();
     let chat = b.chat_id.trim().to_string();
     let aktif = !tok.is_empty() && !chat.is_empty();
@@ -1148,21 +1178,13 @@ fn api_otp_test_keputusan(state: &AppState, body: &[u8]) -> Reply {
 /// (memastikan token bot & chat id benar SEBELUM berpegang padanya untuk
 /// persetujuan pembaruan). Tidak menerbitkan permintaan. v1.84: HANYA ADMIN.
 fn api_otp_test(state: &AppState, body: &[u8]) -> Reply {
+    // v2.99 (blueprint T3): hanya SESI ADMIN backend — role JSON diabaikan.
+    if let Some(r) = sesi_admin_guard(state, body) {
+        return r;
+    }
     #[derive(Deserialize, Default)]
-    struct TestBody {
-        #[serde(default)]
-        role: String,
-    }
-    let b: TestBody = parse_body(body).unwrap_or_default();
-    if !b.role.trim().eq_ignore_ascii_case("admin") {
-        state.log_line("warn", "Uji kirim Telegram OTP DITOLAK: hanya ADMIN");
-        return err_reply(&ApiError {
-            status: 403,
-            code: "AdminOnly",
-            message: "Uji kirim hanya dapat dilakukan oleh ADMIN dari tombol PENGATURAN."
-                .into(),
-        });
-    }
+    struct TestBody {}
+    let _b: TestBody = parse_body(body).unwrap_or_default();
     let (tok, chat) = {
         let cfg = state.cfg.lock().unwrap().clone();
         (
@@ -1381,6 +1403,12 @@ fn api_deteksi_pasang(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
 }
 
 fn api_rollback(state: &AppState, body: &[u8]) -> Reply {
+    // v2.99: rollback SENGAJA tetap TANPA guard sesi — jalur PEMULIHAN
+    // DARURAT (bencana versi buruk) tidak boleh tergantung login/akun;
+    // justru harus hidup saat semuanya rusak (lihat uji R di
+    // tests/otp_flow.rs). Risiko dicatat sebagai temuan T11 di
+    // BLUEPRINT-STATUS.md — akan digerbangi sesi (peran APA PUN sah,
+    // bukan hanya admin) pada batch tersendiri.
     #[derive(Deserialize, Default)]
     struct RbBody {
         #[serde(default)]

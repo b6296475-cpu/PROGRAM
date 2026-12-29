@@ -136,6 +136,9 @@ pub struct AppState {
     /// v1.94: status pekerjaan HAPUS CACHE (thread latar) — dipantau
     /// frontend lewat /api/cache/progress untuk notif persentase.
     pub cache_job: Mutex<crate::cache::CacheJob>,
+    /// v2.99 (blueprint T3): sesi login backend (token->sesi, TTL 12 jam,
+    /// di memori per-jalannya aplikasi) + penghitung rate-limit login.
+    pub auth: Mutex<crate::auth::AuthState>,
     #[cfg(windows)]
     pub proxy: Mutex<Option<LoopProxy>>,
 }
@@ -164,6 +167,7 @@ impl AppState {
             pasang: Mutex::new(HashMap::new()),
             custom_cache: Mutex::new(None),
             cache_job: Mutex::new(crate::cache::CacheJob::idle()),
+            auth: Mutex::new(crate::auth::AuthState::default()),
             #[cfg(windows)]
             proxy: Mutex::new(None),
         }

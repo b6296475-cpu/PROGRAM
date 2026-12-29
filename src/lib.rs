@@ -6,6 +6,7 @@
 // modul-modul berikut lewat crate `bli`.
 
 pub mod api;
+pub mod auth;
 pub mod cache;
 pub mod deteksi;
 pub mod guard;

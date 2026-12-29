@@ -1,0 +1,194 @@
+// v2.99 — Uji SESI BACKEND (blueprint Fase 1, temuan T3: "Peran dikirim
+// frontend & dipercaya backend").
+//
+// Inti yang dibuktikan:
+//   1. login sungguhan: kredensial DIVERIFIKASI backend (sama dengan
+//      login frontend — akun\pengguna.json / akun tertanam), jawab token
+//      sesi acak;
+//   2. KRITIS: role:"admin" PALSU pada JSON request TIDAK lagi memberi
+//      hak — hanya token sesi terbitan backend;
+//   3. operator sah (login betulan) tetap ditolak pada endpoint admin;
+//   4. logout mematikan sesi;
+//   5. rate limit login (5 gagal -> kunci 30 detik, login benar pun
+//      tertolak selama terkunci);
+//   6. salah sandi / user tak dikenal -> pesan sama (tanpa bocorkan
+//      mana yang salah).
+//
+// Akun uji berasal dari daftar akun khusus CI (tests/common/mod.rs ->
+// BLI_TEST_AKUN_JSON): adminuji/admin + operatoruji/operator, sandi
+// diketahui, hash dihitung runtime oleh mesin produksi (bli::auth::hash_pw).
+
+mod common;
+
+use common::{PassFail, Server};
+use serde_json::json;
+
+#[test]
+fn uji_sesi_backend() {
+    let mut pf = PassFail::new();
+    let mut srv = Server::spawn("auth", &[]);
+
+    println!("== A. login admin: verifikasi kredensial + token sesi ==");
+    let r = srv.jpost(
+        "auth/login",
+        r#"{"username":"adminuji","password":"sandi-admin-uji"}"#,
+    );
+    let j = r.json();
+    let ses_adm = j["session"].as_str().unwrap_or("").to_string();
+    pf.cek(
+        r.status == 200
+            && j["ok"] == json!(true)
+            && j["role"] == json!("admin")
+            && j["user"] == json!("adminuji"),
+        &format!("login admin ok, peran dari backend ({})", r.text()),
+        &format!("login admin: {} {}", r.status, r.text()),
+    );
+    pf.cek(
+        ses_adm.len() == 32 && ses_adm.chars().all(|c| c.is_ascii_hexdigit()),
+        "token sesi 32 heksadesimal (16 byte getrandom)",
+        &format!("token bukan 32 heks: {:?}", ses_adm),
+    );
+
+    println!("== B. KRITIS T3: role:\"admin\" PALSU pada JSON => tetap 403 ==");
+    // dulu: field role dipercaya -> operator bisa jadi admin lewat devtools.
+    // kini: tanpa token sesi sah, peran JSON diabaikan.
+    let r = srv.jpost("update/repo-set", r#"{"repo":"u/r","role":"admin"}"#);
+    pf.cek(
+        r.status == 403 && r.ada("AdminOnly"),
+        "role palsu ditolak (kriteria blueprint T3 terpenuhi)",
+        &format!("role palsu lolos!: {} {}", r.status, r.text()),
+    );
+
+    println!("== C. operator SAH (login betulan) tetap ditolak ==");
+    let r = srv.jpost(
+        "auth/login",
+        r#"{"username":"operatoruji","password":"sandi-op-uji"}"#,
+    );
+    let ses_op = r.json()["session"].as_str().unwrap_or("").to_string();
+    pf.cek(
+        r.status == 200 && r.json()["role"] == json!("operator"),
+        &format!("login operator ok ({})", r.text()),
+        &format!("login operator: {} {}", r.status, r.text()),
+    );
+    let r = srv.jpost("update/repo-set", &srv.bs(r#"{"repo":"u/r"}"#, &ses_op));
+    pf.cek(
+        r.status == 403 && r.ada("AdminOnly"),
+        "sesi operator ditolak pada endpoint admin",
+        &format!("operator lolos!: {} {}", r.status, r.text()),
+    );
+
+    println!("== D. token sesi asing / acak => 403 ==");
+    let r = srv.jpost(
+        "update/repo-set",
+        r#"{"repo":"u/r","session":"abcdef0123456789abcdef0123456789"}"#,
+    );
+    pf.cek(
+        r.status == 403 && r.ada("AdminOnly"),
+        "token asing ditolak",
+        &format!("token asing: {} {}", r.status, r.text()),
+    );
+
+    println!("== E. sesi admin sah => aksi diterima ==");
+    let r = srv.jpost("update/repo-set", &srv.bs(r#"{"repo":"u/r"}"#, &ses_adm));
+    pf.cek(
+        r.status == 200 && r.json()["repo"] == json!("u/r"),
+        &format!("sesi admin sah diterima ({})", r.text()),
+        &format!("sesi admin ditolak?: {} {}", r.status, r.text()),
+    );
+
+    println!("== F. endpoint cache juga digerbangi sesi ==");
+    let r = srv.jpost("cache/preview", "{}");
+    pf.cek(
+        r.status == 403 && r.ada("AdminOnly"),
+        "cache/preview tanpa sesi -> 403",
+        &format!("cache tanpa sesi: {} {}", r.status, r.text()),
+    );
+    let r = srv.jpost("cache/preview", &srv.bs("{}", &ses_adm));
+    pf.cek(
+        r.status == 200,
+        "cache/preview sesi admin -> 200",
+        &format!("cache sesi admin: {} {}", r.status, r.text()),
+    );
+
+    println!("== G. logout mematikan sesi ==");
+    let r = srv.jpost("auth/logout", &srv.bs("{}", &ses_adm));
+    pf.cek(
+        r.status == 200 && r.json()["ok"] == json!(true),
+        "logout dijawab ok",
+        &format!("logout: {} {}", r.status, r.text()),
+    );
+    let r = srv.jpost("update/repo-set", &srv.bs(r#"{"repo":"u/r"}"#, &ses_adm));
+    pf.cek(
+        r.status == 403 && r.ada("AdminOnly"),
+        "sesi lama mati setelah logout",
+        &format!("sesi masih hidup setelah logout!: {} {}", r.status, r.text()),
+    );
+    // logout kedua: idempoten
+    let r = srv.jpost("auth/logout", &srv.bs("{}", &ses_adm));
+    pf.cek(
+        r.status == 200,
+        "logout ulang tetap ok (idempoten)",
+        &format!("logout ulang: {} {}", r.status, r.text()),
+    );
+
+    println!("== H. kredensial salah => 403 pesan seragam (tanpa bocor) ==");
+    let t = srv.jpost("auth/login", r#"{"username":"adminuji","password":"salah-total"}"#).text();
+    pf.cek(
+        t.contains("Nama pengguna atau kata sandi salah."),
+        "sandi salah: pesan standar",
+        &format!("sandi salah: {}", t),
+    );
+    let t = srv.jpost("auth/login", r#"{"username":"hantu","password":"apapun"}"#).text();
+    pf.cek(
+        t.contains("Nama pengguna atau kata sandi salah."),
+        "user tak dikenal: pesan yang SAMA (tidak bocor mana yang salah)",
+        &format!("user tak dikenal: {}", t),
+    );
+
+    srv.henti();
+    let _ = std::fs::remove_dir_all(&srv.test_dir);
+    assert!(pf.ringkas(), "ada uji sesi backend yang gagal");
+}
+
+#[test]
+fn uji_sesi_rate_limit_login() {
+    let mut pf = PassFail::new();
+    // server terpisah: kunci 30 detik global TIDAK mengganggu uji lain
+    let mut srv = Server::spawn("auth-lock", &[]);
+
+    println!("== A. 5x gagal beruntun => terkunci 30 detik ==");
+    let mut kunci = String::new();
+    for i in 1..=5 {
+        let r = srv.jpost("auth/login", r#"{"username":"adminuji","password":"ngasal"}"#);
+        let t = r.text();
+        if i < 5 {
+            pf.cek(
+                r.status == 403 && t.contains("Nama pengguna atau kata sandi salah."),
+                &format!("gagal ke-{}: pesan standar", i),
+                &format!("gagal ke-{}: {}", i, t),
+            );
+        } else {
+            kunci = t;
+        }
+    }
+    pf.cek(
+        kunci.contains("Terlalu banyak percobaan gagal"),
+        "gagal ke-5: pesan KUNCI (rate limit terpicu)",
+        &format!("pesan kunci: {}", kunci),
+    );
+
+    println!("== B. login BENAR saat terkunci => tetap ditolak ==");
+    let r = srv.jpost(
+        "auth/login",
+        r#"{"username":"adminuji","password":"sandi-admin-uji"}"#,
+    );
+    pf.cek(
+        r.status == 403 && r.text().contains("Terlalu banyak percobaan gagal"),
+        "kunci berlaku walau kredensial benar",
+        &format!("terkunci tapi lolos: {} {}", r.status, r.text()),
+    );
+
+    srv.henti();
+    let _ = std::fs::remove_dir_all(&srv.test_dir);
+    assert!(pf.ringkas(), "ada uji rate limit yang gagal");
+}

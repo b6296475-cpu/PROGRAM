@@ -54,6 +54,10 @@ fn uji_otp_persetujuan_pembaruan() {
         &[("BLI_OTP_TEST_CODE", "424242"), ("BLI_OTP_TEST_INTERVAL_MS", "0")],
     );
     let appdir = &srv.app_dir;
+    // v2.99 (blueprint T3): login backend SUNGGUHAN — gerbang peran kini
+    // berdasar sesi server, bukan field "role" JSON yang bisa dipalsukan.
+    let ses_adm = srv.sesi_admin();
+    let ses_op = srv.sesi_operator();
 
     println!("== A. status awal: persetujuan nonaktif ==");
     let r = srv.jpost("otp/status", "{}");
@@ -64,7 +68,7 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("OTP awal: {}", r.text()),
     );
 
-    println!("== B. apply tanpa persetujuan saat NONAKTIF => tetap bebas (kompatibel) ==");
+    println!("== B. apply TANPA SESI saat NONAKTIF => tetap bebas (kompatibel pra-login) ==");
     let r = srv.jpost("update/apply", "{}");
     pf.cek(
         r.json()["status"] == json!("none"),
@@ -91,7 +95,7 @@ fn uji_otp_persetujuan_pembaruan() {
     println!("== D. konfigurasi oleh OPERATOR => 403 AdminOnly (khusus admin) ==");
     let r = srv.jpost(
         "otp/config",
-        r#"{"botToken":"123456789:AAHfakeTokenUjiRahasia","chatId":"-100999","role":"operator"}"#,
+        &srv.bs(r#"{"botToken":"123456789:AAHfakeTokenUjiRahasia","chatId":"-100999"}"#, &ses_op),
     );
     pf.cek(
         r.status == 403 && r.ada("AdminOnly"),
@@ -100,7 +104,7 @@ fn uji_otp_persetujuan_pembaruan() {
     );
 
     println!("== E. uji kirim oleh OPERATOR => 403 AdminOnly ==");
-    let r = srv.jpost("otp/test", r#"{"role":"operator"}"#);
+    let r = srv.jpost("otp/test", &srv.bs("{}", &ses_op));
     pf.cek(
         r.status == 403 && r.ada("AdminOnly"),
         "operator ditolak dari uji kirim",
@@ -110,7 +114,7 @@ fn uji_otp_persetujuan_pembaruan() {
     println!("== F. konfigurasi pertama oleh ADMIN: bebas, token TIDAK dibalas utuh ==");
     let r = srv.jpost(
         "otp/config",
-        r#"{"botToken":"123456789:AAHfakeTokenUjiRahasia","chatId":"-100999","role":"admin"}"#,
+        &srv.bs(r#"{"botToken":"123456789:AAHfakeTokenUjiRahasia","chatId":"-100999"}"#, &ses_adm),
     );
     let t = r.text();
     let j = r.json();
@@ -145,7 +149,7 @@ fn uji_otp_persetujuan_pembaruan() {
     );
 
     println!("== H. apply TANPA persetujuan oleh OPERATOR saat aktif => 403 OtpRequired ==");
-    let r = srv.jpost("update/apply", r#"{"role":"operator"}"#);
+    let r = srv.jpost("update/apply", &srv.bs("{}", &ses_op));
     pf.cek(
         r.status == 403 && r.ada("OtpRequired"),
         "apply operator tanpa persetujuan ditolak 403",
@@ -160,7 +164,7 @@ fn uji_otp_persetujuan_pembaruan() {
         &[("paket-v3.10/index.html", html_v("v3.10"))],
     );
     std::fs::copy(srv.test_dir.join("paket-v3.10.zip"), upd.join("paket-v3.10.zip")).unwrap();
-    let r = srv.jpost("update/apply", r#"{"role":"admin"}"#);
+    let r = srv.jpost("update/apply", &srv.bs("{}", &ses_adm));
     let j = r.json();
     pf.cek(
         j["status"] == json!("installed") && j["newVersion"] == json!("v3.10"),
@@ -175,7 +179,7 @@ fn uji_otp_persetujuan_pembaruan() {
     );
     std::fs::copy(srv.test_dir.join("paket-v3.11.zip"), upd.join("paket-v3.11.zip")).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    let r = srv.jpost("update/apply", r#"{"role":"admin"}"#);
+    let r = srv.jpost("update/apply", &srv.bs("{}", &ses_adm));
     let j = r.json();
     pf.cek(
         j["status"] == json!("installed") && j["newVersion"] == json!("v3.11"),
@@ -218,7 +222,7 @@ fn uji_otp_persetujuan_pembaruan() {
         &[("paket-v3.12/index.html", html_v("v3.12"))],
     );
     std::fs::copy(srv.test_dir.join("paket-v3.12.zip"), upd.join("paket-v3.12.zip")).unwrap();
-    let r = srv.jpost("update/apply", r#"{"role":"operator"}"#);
+    let r = srv.jpost("update/apply", &srv.bs("{}", &ses_op));
     pf.cek(
         r.status == 403 && r.ada("OtpPending"),
         "apply saat menunggu tombol ditolak 403 OtpPending",
@@ -242,7 +246,7 @@ fn uji_otp_persetujuan_pembaruan() {
     );
 
     println!("== N. apply operator SETELAH approve + paket v3.12 => terpasang ==");
-    let r = srv.jpost("update/apply", r#"{"role":"operator"}"#);
+    let r = srv.jpost("update/apply", &srv.bs("{}", &ses_op));
     let j = r.json();
     pf.cek(
         j["status"] == json!("installed") && j["newVersion"] == json!("v3.12"),
@@ -257,7 +261,7 @@ fn uji_otp_persetujuan_pembaruan() {
     );
     std::fs::copy(srv.test_dir.join("paket-v3.13.zip"), upd.join("paket-v3.13.zip")).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    let r = srv.jpost("update/apply", r#"{"role":"operator"}"#);
+    let r = srv.jpost("update/apply", &srv.bs("{}", &ses_op));
     pf.cek(
         r.status == 403 && r.ada("OtpRequired"),
         "persetujuan otomatis hangus setelah terpakai (v3.13 tertunda)",
@@ -278,7 +282,7 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("tombol REJECT tercatat ({})", r.text()),
         &format!("tombol REJECT: {}", r.text()),
     );
-    let r = srv.jpost("update/apply", r#"{"role":"operator"}"#);
+    let r = srv.jpost("update/apply", &srv.bs("{}", &ses_op));
     pf.cek(
         r.status == 403 && r.ada("OtpRejected"),
         "pembaruan DITOLAK pemilik lewat tombol REJECT",
@@ -289,7 +293,7 @@ fn uji_otp_persetujuan_pembaruan() {
     // oleh operator => 403 AdminOnly
     let r = srv.jpost(
         "otp/config",
-        r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888","role":"operator"}"#,
+        &srv.bs(r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888"}"#, &ses_op),
     );
     pf.cek(
         r.status == 403 && r.ada("AdminOnly"),
@@ -299,7 +303,7 @@ fn uji_otp_persetujuan_pembaruan() {
     // oleh admin tapi belum ada persetujuan approve => 403 OtpRequired
     let r = srv.jpost(
         "otp/config",
-        r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888","role":"admin"}"#,
+        &srv.bs(r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888"}"#, &ses_adm),
     );
     pf.cek(
         r.status == 403 && r.ada("OtpRequired"),
@@ -321,7 +325,7 @@ fn uji_otp_persetujuan_pembaruan() {
     );
     let r = srv.jpost(
         "otp/config",
-        r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888","role":"admin"}"#,
+        &srv.bs(r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888"}"#, &ses_adm),
     );
     pf.cek(
         r.json()["enabled"] == json!(true),
@@ -368,7 +372,7 @@ fn uji_otp_persetujuan_pembaruan() {
     );
     let r = srv.jpost(
         "otp/config",
-        r#"{"botToken":"","chatId":"","role":"admin"}"#,
+        &srv.bs(r#"{"botToken":"","chatId":""}"#, &ses_adm),
     );
     pf.cek(
         r.json()["enabled"] == json!(false),
@@ -393,10 +397,8 @@ fn uji_otp_jeda_anti_spam() {
         "otp-jeda",
         &[("BLI_OTP_TEST_CODE", "313131"), ("BLI_OTP_TEST_INTERVAL_MS", "5000")],
     );
-    srv.jpost(
-        "otp/config",
-        r#"{"botToken":"111:Uji","chatId":"42","role":"admin"}"#,
-    );
+    let ses_adm = srv.sesi_admin();
+    srv.jpost("otp/config", &srv.bs(r#"{"botToken":"111:Uji","chatId":"42"}"#, &ses_adm));
     let r = srv.jpost("otp/request", "{}");
     pf.cek(
         r.json()["ok"] == json!(true),
