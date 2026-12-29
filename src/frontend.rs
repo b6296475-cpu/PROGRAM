@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.94">
+<meta name="npb-version" content="v2.95">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3504,6 +3504,17 @@ let shownDate={schedule:null,pbro:null,monitoring:null};
 const $=id=>document.getElementById(id);
 const norm=v=>String(v==null?"":v).trim().toUpperCase().replace(/\s+/g," ");
 const fmt=n=>Number(n||0).toLocaleString("id-ID",{maximumFractionDigits:2});
+/* v2.95 (permintaan pemilik: "hasil pada semua fitur yang ada gross dan
+   acost dirapikan lagi diberi koma agar ketahuan berapa rupiahnya"):
+   kolom UANG pada tabel hasil diberi PEMISAH RIBUAN (format id-ID,
+   mis. 1234567.89 -> 1.234.567,89) supaya nilai rupiahnya langsung
+   terbaca. HANYA untuk TAMPILAN (preview di layar) — file CSV/JSON hasil
+   tetap angka mentah agar tetap aman diproses ulang/dibaca mesin.
+   Kolom uang: ACOST, GROSS (ITEM TIDAK BERGERAK) + RUPIAH (KKSO
+   LINEVIRTUAL). Sel kosong/teks tidak tersentuh. */
+const KOLOM_UANG={ACOST:1,GROSS:1,RUPIAH:1};
+const kolomUang=h=>!!KOLOM_UANG[String(h==null?"":h).trim().toUpperCase()];
+const fmtUang=v=>{const s=String(v==null?"":v).trim();if(!s)return s;const n=Number(s);return isFinite(n)?n.toLocaleString("id-ID",{maximumFractionDigits:2}):s;};
 let sharedSyncWarning="", folderWriteWarning="";
 function syncNote(){const w=[sharedSyncWarning,folderWriteWarning].filter(Boolean).join(" ");return w?" ⚠️ "+w:"";}
 function setStatus(id,msg,progress){$(id).textContent=msg;if(progress!==undefined){let p=id==="scheduleStatus"?"scheduleProgress":"pbroProgress";$(p).style.width=progress+"%";}}
@@ -9056,8 +9067,13 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     head.innerHTML = "<tr>" + rep.header.map(function (h) { return "<th>" + esc(h) + "</th>"; }).join("") + "</tr>";
     var N = Math.min(rep.rows.length, 100);
     var html = "";
+    /* v2.95: kolom uang (mis. RUPIAH di LINEVIRTUAL) diberi pemisah ribuan
+       + rapat kanan — "berapa rupiahnya" langsung terbaca. */
+    var uang = rep.header.map(kolomUang);
     for (var i = 0; i < N; i++) {
-      html += "<tr>" + rep.rows[i].map(function (v) { return "<td>" + esc(v) + "</td>"; }).join("") + "</tr>";
+      html += "<tr>" + rep.rows[i].map(function (v, ci) {
+        return "<td" + (uang[ci] ? " style='text-align:right;white-space:nowrap'" : "") + ">" + esc(uang[ci] ? fmtUang(v) : v) + "</td>";
+      }).join("") + "</tr>";
     }
     body.innerHTML = html;
     info.textContent = "Menampilkan " + N + " dari " + rep.count + " baris — " + (HASIL_DESC[nm] || "") + ". Unduh CSV untuk isi penuh.";
@@ -10096,7 +10112,11 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     if (body) body.innerHTML = "";
     if (p) {
       var h = "<tr>" + p.head.map(function (x) { return "<th>" + esc(x) + "</th>"; }).join("") + "</tr>", b = "";
-      for (var i = 0; i < p.body.length; i++) b += "<tr>" + p.body[i].map(function (v) { return "<td>" + esc(v) + "</td>"; }).join("") + "</tr>";
+      /* v2.95: kolom uang (acost, gross) diberi pemisah ribuan + rapat kanan */
+      var uang = p.head.map(kolomUang);
+      for (var i = 0; i < p.body.length; i++) b += "<tr>" + p.body[i].map(function (v, ci) {
+        return "<td" + (uang[ci] ? " style='text-align:right;white-space:nowrap'" : "") + ">" + esc(uang[ci] ? fmtUang(v) : v) + "</td>";
+      }).join("") + "</tr>";
       if (head) head.innerHTML = h;
       if (body) body.innerHTML = b;
       var hh = parsePrev(out.historyCsv, 0), nh = hh ? hh.count : 0;

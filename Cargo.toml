@@ -1,10 +1,9 @@
 [package]
 name = "bli"
-# v2.94: TRNH BULANAN OTOMATIS — fallback "bulan pertama" kini membaca
-# BACKUP HARIAN per tanggal (SUMBER\TRNH1\<tanggal>\) TANPA mencocokkan
-# nama file (nama TRNH harian & TRNH2 hampir sama — cocok-nama salah
-# tangkap); utama tetap snapshot BACKUP\TRNH-BULANAN\<bulan lalu>.
-version = "2.94.0"
+# v2.95: RAPIKAN ANGKA UANG DI HASIL — kolom ACOST/GROSS (ITEM TIDAK
+# BERGERAK) dan RUPIAH (KKSO LINEVIRTUAL) pada tabel preview diberi
+# pemisah ribuan id-ID (1.234.567,89) + rapat kanan; CSV tetap mentah.
+version = "2.95.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

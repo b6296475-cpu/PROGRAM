@@ -274,6 +274,11 @@ Hasil (tersimpan otomatis, v2.5, dan bisa diunduh CSV):
   jtd, lt, depo (hanya PLU stuck dan ptag bukan R) -> ke
   FOLDER DATA\ITEM TIDAK BERGERAK\ DAN JUGA FOLDER
   DATA\laporan\ (satu folder laporan bersama KKSO & EXPDATE).
+  v2.95 - di tabel PREVIEW hasil, kolom uang ACOST & GROSS
+  diberi pemisah ribuan (1234567.89 tampil 1.234.567,89) dan
+  rapat kanan supaya "berapa rupiahnya" langsung terbaca;
+  kolom RUPIAH pada preview KKSO LINEVIRTUAL juga. File CSV
+  tetap angka mentah (aman diproses ulang/dibuka Excel).
 - history_stock.csv - SEMUA PLU, stok 31 hari lengkap -> HANYA
   ke FOLDER DATA\output\.
 
