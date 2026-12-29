@@ -1,9 +1,8 @@
 [package]
 name = "bli"
-# v2.96: RIWAYAT HASIL PER TANGGAL untuk ITEM TIDAK BERGERAK (MUAT
-# TANGGAL INI — paritas dengan JADWAL/PBRO/MONITORING) + TOTAL GROSS
-# laporan utama di ringkasan (format rupiah).
-version = "2.96.0"
+# v2.97: TAMPILAN ELEGAN — lapisan CSS penyempurna menyeluruh (tipografi,
+# kartu kaca, tombol bercahaya, tabel, modal, login) tanpa mengubah layout.
+version = "2.97.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

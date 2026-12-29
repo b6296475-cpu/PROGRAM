@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.96">
+<meta name="npb-version" content="v2.97">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -2884,6 +2884,113 @@ h1.npbHero .npbHeroT{font-size:36px;font-weight:900;letter-spacing:3.5px;backgro
 .npbVerPill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan);animation:npbVerPulse 2.4s ease-in-out infinite}
 @keyframes npbVerPulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media(max-width:700px){h1.npbHero .npbHeroT{font-size:27px;letter-spacing:2px}}
+/* ==================== v2.97 — TAMPILAN ELEGAN (lapisan penyempurna; murni CSS) ====================
+   Permintaan pemilik: "tingkatkan seluruh tampilan dalam aplikasi agar
+   terlihat elegan". Prinsip: tidak mengubah layout/struktur apa pun —
+   hanya menyempurnakan TIPEGRAFI, WARNA, BAYANGAN, SUDUT, ANIMASI &
+   interaksi (hover/fokus) lewat lapisan di akhir <style> (cascade
+   menang atas aturan lama; aturan login/chip/modal yang disuntik
+   runtime dikalahkan lewat spesifisitas "body " di depannya). */
+:root{
+  --bg:#070f1c; --card:#101f36; --panel:#0b1626; --line:rgba(151,180,217,.17);
+  --muted:#93a7c2; --cyan:#5ee6dc; --blue:#63b3ff; --green:#57e0a6; --red:#ff8f8f;
+  --elGrad:linear-gradient(135deg,var(--blue),var(--cyan));
+  --elInset:inset 0 1px 0 rgba(255,255,255,.06);
+  --elS:0 2px 10px rgba(2,8,18,.45);
+  --elM:0 12px 34px rgba(2,8,18,.55);
+  --elL:0 24px 70px rgba(2,8,18,.62);
+}
+body{font-family:"Segoe UI Variable Text","Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  background:radial-gradient(1100px 600px at 85% -10%,rgba(99,170,255,.09),transparent 60%),
+             radial-gradient(900px 520px at -10% 35%,rgba(94,230,220,.07),transparent 55%),var(--bg);
+  background-attachment:fixed}
+::selection{background:rgba(94,230,220,.30)}
+*{scrollbar-width:thin;scrollbar-color:#233a5c transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:#233a5c;border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+*::-webkit-scrollbar-thumb:hover{background:#2e4d76}
+/* ---- kartu & panel: sudut lembut + garis tembus pandang + bayangan berlapis ---- */
+.card{background:linear-gradient(180deg,#12223a,#0e1a2e);border:1px solid var(--line);border-radius:18px;box-shadow:var(--elM),var(--elInset)}
+.cpPanel{background:linear-gradient(180deg,rgba(17,30,51,.85),rgba(11,22,38,.92));border:1px solid var(--line);border-radius:14px;box-shadow:var(--elS),var(--elInset)}
+.cpPanel .cpTitle{letter-spacing:1.1px;text-transform:uppercase;font-size:12px}
+/* ---- tombol: kilau gradien + angkat saat hover + tekan saat klik + cincin fokus ---- */
+button{transition:transform .13s ease,box-shadow .13s ease,filter .15s ease}
+button:not(:disabled):hover{filter:brightness(1.08)}
+button:not(:disabled):active{transform:translateY(1px)}
+.primary{box-shadow:0 10px 26px rgba(99,170,255,.28)}
+.primary:not(:disabled):hover{transform:translateY(-1px)}
+.tab{border-radius:12px}
+.tab.active{box-shadow:0 8px 22px rgba(99,170,255,.25)}
+.cpBtn{border-radius:9px}
+.cpBtn:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(94,230,220,.22)}
+button:focus-visible,.cpBtn:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid rgba(94,230,220,.55);outline-offset:2px}
+/* ---- input & pemilih tanggal: fokus bercahaya lembut ---- */
+.cpRow input[type=text],.cpRow input[type=date],.dateInput,.dateSelect,input[type=search]{transition:border-color .18s,box-shadow .18s;border-radius:10px}
+.cpRow input:focus,.dateInput:focus,.dateSelect:focus,input[type=search]:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(94,230,220,.15)}
+/* ---- statistik & persen: kartu kaca + angkat halus ---- */
+.stat,.percentCard{background:linear-gradient(180deg,rgba(20,35,60,.92),rgba(11,22,38,.96));border:1px solid var(--line);box-shadow:var(--elS),var(--elInset);transition:transform .15s ease,box-shadow .15s ease}
+.stat:hover,.percentCard:hover{transform:translateY(-2px);box-shadow:var(--elM)}
+.stat strong,.percentCard strong{font-variant-numeric:tabular-nums}
+/* ---- tabel: kepala gradien + baris menyala saat disentuh ---- */
+th{background:linear-gradient(180deg,#1b3150,#152741);box-shadow:0 1px 0 rgba(255,255,255,.05) inset}
+th,td{font-variant-numeric:tabular-nums}
+.tablewrap{border-radius:12px}
+tbody tr{transition:background .12s}
+tbody tr:hover td{background:rgba(94,230,220,.055)}
+/* ---- pill / rule / note: nuansa kaca ---- */
+.pill{background:rgba(94,230,220,.08);border:1px solid rgba(94,230,220,.22);backdrop-filter:blur(4px)}
+.rule{background:rgba(94,230,220,.07);border:1px solid rgba(94,230,220,.16);border-radius:10px}
+.note{border-radius:10px}
+/* ---- area unggah ---- */
+.drop{transition:border-color .18s,background .18s,transform .18s}
+.drop:hover{border-color:var(--cyan);background:rgba(94,230,220,.04);transform:translateY(-2px)}
+/* ---- batang kemajuan: kilau berjalan ---- */
+.progress>div,.cpProg>div,.percentTrack>div{position:relative;overflow:hidden;border-radius:999px}
+.progress>div::after,.cpProg>div::after,.percentTrack>div::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent);
+  transform:translateX(-100%);animation:npbShine 1.4s ease-in-out infinite}
+@keyframes npbShine{to{transform:translateX(100%)}}
+/* ---- menu fitur: ikon bergoyang + cincin cahaya saat hover ---- */
+.npbFeat{border-radius:14px;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.npbFeat:hover{transform:translateY(-3px);border-color:rgba(94,230,220,.55);
+  box-shadow:0 14px 32px rgba(2,8,18,.6),0 0 0 1px rgba(94,230,220,.28),0 0 26px rgba(94,230,220,.12)}
+.npbFeat .npbIco{transition:transform .16s ease,box-shadow .16s ease}
+.npbFeat:hover .npbIco{transform:scale(1.1);box-shadow:0 0 14px rgba(94,230,220,.25)}
+/* ---- log proses & ringkasan ---- */
+.cpLogWrap{border-radius:12px;box-shadow:var(--elS)}
+.cpLog{color:#cfe0f2}
+.cpSummary{backdrop-filter:blur(4px)}
+/* ---- modal: latar kabur + kartu meluncur naik ---- */
+.cpModal{background:rgba(4,10,20,.60);backdrop-filter:blur(6px)}
+.cpModalBox{background:linear-gradient(180deg,#12223a,#0e1a2e);border:1px solid var(--line);border-radius:18px;box-shadow:var(--elL),var(--elInset);animation:npbPop .22s ease}
+@keyframes npbPop{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+/* ---- HALAMAN LOGIN & komponen suntikan runtime: spesifisitas "body" supaya menang cascade ---- */
+body #npbGate{background:
+  radial-gradient(900px 520px at 15% -12%,rgba(99,170,255,.15),transparent 60%),
+  radial-gradient(760px 460px at 112% 18%,rgba(94,230,220,.11),transparent 60%),
+  radial-gradient(820px 520px at 50% 118%,rgba(87,224,166,.08),transparent 62%),
+  linear-gradient(160deg,#070f1c 0%,#0d1e36 55%,#123052 100%)}
+body #npbGate .npbCard,body #npbGate .npbSide{background:linear-gradient(180deg,rgba(19,33,57,.94),rgba(11,22,38,.97));
+  border:1px solid rgba(151,180,217,.20);border-radius:18px;
+  box-shadow:0 24px 70px rgba(2,8,18,.65),inset 0 1px 0 rgba(255,255,255,.07)}
+body #npbGate input{transition:border-color .18s,box-shadow .18s}
+body #npbGate input:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(94,230,220,.16)}
+body #npbGate .npbBtnMasuk{box-shadow:0 12px 28px rgba(99,170,255,.30);transition:transform .13s,filter .15s,box-shadow .13s}
+body #npbGate .npbBtnMasuk:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.06)}
+body #npbGate .npbGFBtn{transition:transform .12s,filter .15s}
+body #npbGate .npbGFBtn:hover:not(:disabled){transform:translateY(-1px)}
+body #npbGate .npbGFBtn.npbGFMain{box-shadow:0 8px 20px rgba(99,170,255,.25)}
+body #npbChip{background:rgba(16,31,54,.88);backdrop-filter:blur(8px);border:1px solid rgba(151,180,217,.25);box-shadow:var(--elM)}
+body #npbTesBtn{background:rgba(16,31,54,.88);backdrop-filter:blur(6px);border-radius:999px}
+body #npbTesBox{background:rgba(12,24,42,.94);backdrop-filter:blur(8px);border:1px solid rgba(151,180,217,.22);border-radius:14px;box-shadow:var(--elL)}
+body .npbModal{background:rgba(4,10,20,.62);backdrop-filter:blur(6px)}
+body .npbModal .npbMCard{background:linear-gradient(180deg,#12223a,#0e1a2e);border:1px solid rgba(151,180,217,.20);
+  border-radius:18px;box-shadow:var(--elL),var(--elInset);animation:npbPop .22s ease}
+body .npbModal button.npbPrim{box-shadow:0 8px 22px rgba(99,170,255,.28);transition:transform .13s,filter .15s}
+body .npbModal button.npbPrim:hover:not(:disabled){transform:translateY(-1px)}
+/* ---- hormati preferensi gerak minim ---- */
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
 
 </head>
