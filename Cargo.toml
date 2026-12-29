@@ -1,13 +1,13 @@
 [package]
 name = "bli"
-# v2.99: BLUEPRINT Fase 1 temuan T3 — SESI BACKEND: /api/auth/login
-# memverifikasi kredensial di backend (sandi rantai sha256 3000 putaran
-# PERSIS mesin frontend, akun\pengguna.json + akun tertanam) lalu
-# menerbitkan token sesi; endpoint sensitif (update/repo-set, otp/config,
-# otp/test, cache/*, update/apply bypass) kini memeriksa SESI, bukan
-# field "role" JSON yang bisa dipalsukan. (v2.98: RNG fail-closed, batas
-# body per endpoint, guard Origin — lihat BLUEPRINT-STATUS.md.)
-version = "2.99.0"
+# v3.00: BLUEPRINT Fase 1 lanjutan — T5: tolak komponen symlink/junction
+# pada semua jalur fs/* (paths::tolak_symlink; serangan escape-root lewat
+# tautan ditanam di folder data kini 403); T7: token bot Telegram
+# diproteksi DPAPI Windows saat istirahat di config.json (src/rahasia.rs;
+# nilai polos lawas tetap diterima, migrasi otomatis saat simpan).
+# (v2.99: sesi backend T3; v2.98: RNG fail-closed, batas body, guard
+# Origin — lihat BLUEPRINT-STATUS.md.)
+version = "3.0.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
@@ -50,6 +50,9 @@ windows-sys = { version = "0.59", features = [
     # Win32_System_Registry — fitur itu wajib ikut menyala.)
     "Win32_UI_Shell",
     "Win32_System_Registry",
+    # v3.00 (blueprint T7): DPAPI CryptProtectData/CryptUnprotectData
+    # untuk token bot Telegram di config.json (src/rahasia.rs).
+    "Win32_Security_Cryptography",
 ] }
 
 # build.rs: kompres frontend (konstanta Rust src/frontend.rs) -> gzip agar

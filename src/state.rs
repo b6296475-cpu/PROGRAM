@@ -71,6 +71,9 @@ pub struct StoredConfig {
     /// fitur OTP nonaktif). Tersimpan permanen di config.json (default
     /// Windows: %LOCALAPPDATA%\Bli\config.json) — bila token hilang/rotasi,
     /// sunting file itu saat aplikasi tertutup.
+    /// v3.00 (T7): di file, nilai diproteksi DPAPI Windows ("dpapi:"+hex;
+    /// di memori polos). Nilai POLOS hasil suntingan manual tetap
+    /// diterima saat dibaca — pengaturan berikutnya enkripsi ulang.
     #[serde(default)]
     pub otp_bot_token: String,
     /// v1.83: chat id Telegram tujuan OTP (mis. "123456789" atau "-100…").
@@ -147,10 +150,14 @@ impl AppState {
     pub fn new(token: String, app_dir: PathBuf, config_path: PathBuf) -> Self {
         let mut roots = HashMap::new();
         roots.insert("src".to_string(), app_dir.clone());
-        let cfg: StoredConfig = std::fs::read(&config_path)
+        let mut cfg: StoredConfig = std::fs::read(&config_path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        // v3.00 (blueprint T7): token bot Telegram terproteksi DPAPI saat
+        // istirahat — buka saat muat (nilai polos lawas tetap diterima;
+        // blob yang tidak bisa dibuka = kosong, fail closed).
+        cfg.otp_bot_token = crate::rahasia::buka(&cfg.otp_bot_token).unwrap_or_default();
         if !cfg.folder.is_empty() {
             roots.insert("main".to_string(), PathBuf::from(&cfg.folder));
         }
@@ -191,7 +198,12 @@ impl AppState {
     }
 
     fn save_config(&self) {
-        let json = serde_json::to_string_pretty(&*self.cfg.lock().unwrap()).unwrap_or_default();
+        // v3.00 (blueprint T7): token bot Telegram diproteksi DPAPI saat
+        // disimpan (di memori tetap polos). Config lawas berisi polos akan
+        // terenkripsi otomatis pada penyimpanan pertama sesudah v3.00.
+        let mut c = self.cfg.lock().unwrap().clone();
+        c.otp_bot_token = crate::rahasia::proteksi(&c.otp_bot_token);
+        let json = serde_json::to_string_pretty(&c).unwrap_or_default();
         if let Some(parent) = self.config_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }

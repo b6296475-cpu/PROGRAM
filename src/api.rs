@@ -191,6 +191,11 @@ fn api_auth_logout(state: &AppState, body: &[u8]) -> Reply {
 fn base_and_rel(state: &AppState, root: &str, path: &str) -> Result<(PathBuf, PathBuf), ApiError> {
     let base = state.resolve_root(root)?;
     let rel = sanitize_rel_path(path)?;
+    // v3.00 (blueprint T5): tolak komponen symlink/junction pada jalur —
+    // tautan yang ditanam di dalam root tidak bisa dipakai "kabur" ke
+    // file/folder luar (fs/stat, list, read, write, mkdir, touch, remove
+    // semuanya lewat sini).
+    crate::paths::tolak_symlink(&base, &rel)?;
     Ok((base, rel))
 }
 

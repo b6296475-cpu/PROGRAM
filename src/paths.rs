@@ -91,6 +91,46 @@ pub fn sanitize_name(name: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// v3.00 (blueprint Fase 1, temuan T5): tolak komponen SYMLINK/JUNCTION
+/// pada jalur relatif di bawah root — serangan "escape root" klasik
+/// (mis. tautan ditanam di dalam folder data menunjuk ke file luar,
+/// lalu /api/fs/read dipakai membacanya atau /api/fs/write menimpanya).
+///
+/// Cara kerja: jalur dijalankan KOMPONEN DEMI KOMPONEN dari root; setiap
+/// komponen yang SUDAH ADA diperiksa lewat symlink_metadata (metadata
+/// TANPA mengikuti tautan). Komponen berupa symlink / reparse point →
+/// 403 SecurityError. Komponen yang belum ada aman (anak dari folder
+/// yang tidak ada tidak mungkin ada).
+///
+/// Catatan desain (mengapa ditolak SEMUA tautan, bukan hanya yang keluar
+/// root): perbandingan canonicalize-prefix rapuh di drive jaringan
+/// (\\?\C:\ vs \\server\share untuk folder yang sama) dan TOCTOU antara
+/// pemeriksaan dan pemakaian. Penolakan seragam lebih mudah diprediksi
+/// dan tidak menghapus jalan pintas apa pun — aplikasi tidak pernah
+/// membuat symlink di folder data secara sah (cache.rs sendiri sudah
+/// melepas tautan tanpa mengikuti isinya). Pada Windows, junction/reparse
+/// point dilaporkan is_symlink() oleh std modern — tercakup juga.
+pub fn tolak_symlink(base: &std::path::Path, rel: &std::path::Path) -> Result<(), ApiError> {
+    let mut cur = base.to_path_buf();
+    for seg in rel.components() {
+        match seg {
+            std::path::Component::Normal(nm) => {
+                cur = cur.join(nm);
+                if let Ok(md) = std::fs::symlink_metadata(&cur) {
+                    if md.file_type().is_symlink() {
+                        return Err(ApiError::security(format!(
+                            "Jalur memuat tautan/simbolik '{}' — ditolak demi keamanan.",
+                            nm.to_string_lossy()
+                        )));
+                    }
+                }
+            }
+            _ => {} // komponen lain (prefix dsb.) tak terjadi pada rel hasil sanitasi
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

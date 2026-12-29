@@ -7,6 +7,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod rahasia;
 pub mod cache;
 pub mod deteksi;
 pub mod guard;

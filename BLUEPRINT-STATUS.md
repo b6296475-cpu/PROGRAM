@@ -27,9 +27,9 @@ header `X-NPB-Token` sesi aplikasi (server.rs route → 401 bila beda).
 | /api/config | POST | — | ringan | baca konfigurasi folder |
 | /api/release | POST | — | ringan | lupakan folder data |
 | /api/pick | POST | {purpose} | ringan | dialog folder NATIVE (bukan path bebas) |
-| /api/fs/stat,list,read | POST | {root,path} | ringan | root= main/src/customN; path disanitasi (paths.rs) |
-| /api/fs/write | PUT | bytes | BESAR 512MB | tulis file hasil (XLSX/CSV/riwayat) |
-| /api/fs/mkdir,touch,remove | POST | {root,path} | ringan | remove: hanya kosong/di-cek |
+| /api/fs/stat,list,read | POST | {root,path} | ringan | root= main/src/customN; path disanitasi; v3.00: komponen symlink/junction ditolak 403 (T5) |
+| /api/fs/write | PUT | bytes | BESAR 512MB | tulis file hasil (XLSX/CSV/riwayat); v3.00: tolak symlink (T5) |
+| /api/fs/mkdir,touch,remove | POST | {root,path} | ringan | remove: hanya kosong/di-cek; v3.00: tolak symlink (T5) |
 | /api/log | POST | {level,msg} | ringan | log aplikasi (juga host log sendiri) |
 | /api/versions | POST | — | ringan | versi aktif/bawaan/backup |
 | /api/update/apply | POST | {session?} | ringan | v2.99: bypass OTP hanya sesi ADMIN (T3); tanpa sesi = jalur operator (OTP) |
@@ -77,7 +77,8 @@ ditolak/logout/rate limit) + harness login sesi di tests/common.
 
 ### 1c. Format data (inventaris)
 
-- config.json (host): folder, otp_bot_token, otp_chat_id, gh_repo.
+- config.json (host): folder, otp_chat_id, gh_repo; otp_bot_token
+  v3.00 terproteksi DPAPI ("dpapi:"+hex; polos lawas tetap diterima).
 - deteksi.json (host): hasil deteksi pendukung + dilaporkan + coba.
 - IndexedDB frontend (DB v9): store schedule/pbro/monitoring/itb
   (riwayat hasil per tanggal), settings, sumber (9 slot file + bytes),
@@ -97,9 +98,9 @@ ditolak/logout/rate limit) + harness login sesi di tests/common.
 | T2 | Batas body GLOBAL 512MB untuk semua endpoint (isi liar dibaca penuh ke RAM) | COMPLETED v2.98 — batas per endpoint: ringan 64MB (default), pemrosesan file 512MB; env BLI_BODY_LIMIT_RINGAN untuk uji |
 | T3 | Peran dikirim frontend & dipercaya backend (update/apply, repo-set, otp/config, cache/*) | COMPLETED v2.99 — sesi backend (src/auth.rs): /api/auth/login verifikasi kredensial di BACKEND (akun yang sama + hash yang sama dengan frontend), token 32-hex getrandom, TTL 12j, rate limit 5→30s; guard sesi_admin_guard pada repo-set, otp/config, otp/test, cache/*; update/apply: bypass OTP dari sesi; role JSON diabaikan; uji auth_flow.rs (role palsu → 403) |
 | T4 | Validasi Host/Origin belum ada | COMPLETED v2.98 — guard Origin: non-loopback (situs luar/file://) ditolak 403 sebelum token; tanpa Origin tetap lolos + tetap butuh token |
-| T5 | Path traversal: sanitize_rel_path ada; symlink/junction belum diperiksa eksplisit | PLANNED (Fase 1 lanjutan: canonicalize + tolak reparse point keluar root) |
+| T5 | Path traversal: sanitize_rel_path ada; symlink/junction belum diperiksa eksplisit | COMPLETED v3.00 — paths::tolak_symlink: jalur dijalankan komponen demi komponen dengan symlink_metadata (tanpa mengikuti tautan); komponen symlink/junction → 403 SecurityError. Dipasang di base_and_rel → semua fs/stat,list,read,write,mkdir,touch,remove. Ditolak SEMUA tautan (bukan hanya yang keluar root): perbandingan canonicalize-prefix rapuh di drive jaringan + TOCTOU; aplikasi tidak pernah membuat symlink di folder data secara sah (cache.rs melepas tautan tanpa mengikuti). Uji: security_flow uji_tolak_symlink_dalam_root (read/stat/list/write menimpa/write dalam folder/mkdir/remove → 403 & isi luar tak tersentuh; file asli tetap jalan) |
 | T6 | Sandi: hash SHA-256 berulang di frontend | PLANNED (Fase 1 lanjutan, bersama T3: verifikasi pindah ke backend; rencana Argon2id; kompatibilitas format lama wajib) |
-| T7 | Token Telegram (otp_bot_token) tersimpan polos di config.json | PLANNED (Fase 1 lanjutan: evaluasi DPAPI Windows; jangan pernah ke log) |
+| T7 | Token Telegram (otp_bot_token) tersimpan polos di config.json | COMPLETED v3.00 — src/rahasia.rs: nilai diproteksi DPAPI Windows (CryptProtectData, cakupan pengguna, UI-forbidden; format "dpapi:"+hex) SAAT DISIMPAN; di memori tetap polos. config lawas polos tetap diterima (sunting manual saat tertutup tetap bisa) & terenkripsi otomatis pada simpan berikutnya; blob dari mesin/akun lain → kosong (fail closed); gagal proteksi → simpan polos agar fitur tidak putus. non-Windows = identitas (dev/uji). Log tetap hanya versi termasking (mask_token). Compile Windows diverifikasi silang (x86_64-pc-windows-msvc, windows-sys 0.59 feature Win32_Security_Cryptography) |
 | T8 | Updater: SHA-pinned + validasi versi ada; checksum paket belum ditandatangani | PLANNED (Fase 4 — manifest tepercaya/tanda tangan) |
 | T9 | Benchmark performa (CSV/RAM/peak RSS) belum ada angka dasar tertulis | PLANNED (Fase 0 lanjutan / input Fase 2) |
 | T10 | CI: build.yml memakai konten: write + push otomatis komit dist | PLANNED (Fase 4: pisahkan workflow test vs release, permission minimum) |
@@ -119,22 +120,25 @@ dasar RAM/CPU akan dicatat di file ini saat Fase 2 dimulai.
 | Fase | Fokus | Status | Versi |
 |---|---|---|---|
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan | COMPLETED (dokumen ini); benchmark PLANNED (T9) | v2.98 |
-| 1 — Security | Guard Origin, batas body per endpoint, RNG fail-closed, sesi backend | COMPLETED (T1,T2,T3,T4); lanjutan PLANNED (T5 path, T6 sandi Argon2id, T7 rahasia DPAPI, T11 rollback) | v2.98–v2.99 |
+| 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend, tolak symlink, DPAPI rahasia | COMPLETED (T1,T2,T3,T4,T5,T7); sisa PLANNED (T6 sandi Argon2id, T11 rollback) | v2.98–v3.00 |
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | PLANNED (tunggu T9) | — |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
 | 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | PLANNED (T8, T10) | — |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
 
-Uji regresi khusus keamanan: tests/security_flow.rs (3 uji negatif:
-origin guard, batas per endpoint, sanity RNG) + tests/auth_flow.rs
-(2 uji: sesi backend & role palsu ditolak, rate limit login).
-Semua 23 suite (177 uji) wajib hijau sebelum rilis tiap batch.
+Uji regresi khusus keamanan: tests/security_flow.rs (4 uji negatif:
+origin guard, batas per endpoint, sanity RNG, tolak symlink) +
+tests/auth_flow.rs (2 uji: sesi backend & role palsu ditolak, rate
+limit login) + unit src/rahasia.rs (3 uji DPAPI putar/legacy/asing).
+Semua 23 suite (181 uji) wajib hijau sebelum rilis tiap batch.
 
 ## 3. Rencana batch berikutnya (urut, satu batch per rilis)
 
 1. ~~Fase 1 inti-1: SESI BACKEND (T3)~~ — SELESAI di v2.99.
-2. Fase 1 inti-2: T5 path canonicalization/symlink + T7 DPAPI rahasia.
-3. Fase 1 inti-3: T6 sandi di backend (Argon2id) + migrasi hash lama.
+2. ~~Fase 1 inti-2: T5 tolak symlink/junction + T7 DPAPI rahasia~~ —
+   SELESAI di v3.00.
+3. Fase 1 inti-3: T6 sandi di backend (Argon2id) + migrasi hash lama
+   (format lama wajib tetap diterima; sesi v2.99 jadi landasannya).
 4. Fase 0 lanjutan: T9 benchmark dasar (waktu proses & peak RSS per
    fitur pada dataset uji tetap) → pintu masuk Fase 2.
 5. (audit v2.99) T11: gerbang sesi untuk rollback — sesi peran APA PUN
