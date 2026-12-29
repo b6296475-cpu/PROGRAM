@@ -773,6 +773,13 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
     stats.insert("trnh2Rows".into(), json!(rows2_b.len()));
     stats.insert("masterdcRows".into(), json!(mdc.len()));
     stats.insert("ketpluRows".into(), json!(ketplu_map.len()));
+    // v2.96: TOTAL GROSS laporan utama (jumlah kolom gross seluruh baris
+    // stuck) — tampil di ringkasan dengan format rupiah (permintaan
+    // lanjutan "berapa rupiahnya"); tidak mengubah kolom CSV (tetap mentah).
+    stats.insert(
+        "totalGross".into(),
+        json!(main.iter().map(|r| r.gross).sum::<f64>()),
+    );
 
     Ok(ItbOutput {
         log,

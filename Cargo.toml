@@ -1,9 +1,9 @@
 [package]
 name = "bli"
-# v2.95: RAPIKAN ANGKA UANG DI HASIL — kolom ACOST/GROSS (ITEM TIDAK
-# BERGERAK) dan RUPIAH (KKSO LINEVIRTUAL) pada tabel preview diberi
-# pemisah ribuan id-ID (1.234.567,89) + rapat kanan; CSV tetap mentah.
-version = "2.95.0"
+# v2.96: RIWAYAT HASIL PER TANGGAL untuk ITEM TIDAK BERGERAK (MUAT
+# TANGGAL INI — paritas dengan JADWAL/PBRO/MONITORING) + TOTAL GROSS
+# laporan utama di ringkasan (format rupiah).
+version = "2.96.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

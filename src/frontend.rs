@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.95">
+<meta name="npb-version" content="v2.96">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3426,6 +3426,19 @@ h1.npbHero .npbHeroT{font-size:36px;font-weight:900;letter-spacing:3.5px;backgro
     <button class="primary cpBigBtn" id="itbBtn" onclick="itbStart()">PROSES ITEM TIDAK BERGERAK</button>
     <div class="cpProgWrap"><span>Progress:</span><div class="cpProg"><div id="itbBar"></div></div></div>
     <div class="cpStepLbl" id="itbStep"></div>
+    <div class="status" id="itbStatus" style="margin-top:6px">Pilih file lalu PROSES — hasil tersimpan otomatis ke riwayat per tanggal.</div>
+    <!-- v2.96: RIWAYAT HASIL PER TANGGAL — pola yang sama dengan JADWAL/PBRO/MONITORING
+         (MUAT TANGGAL INI). Hasil proses tersimpan ke FOLDER DATA\Hasil_Proses\
+         ITEM TIDAK BERGERAK\<tanggal>.json + cadangan browser; hasil TERAKHIR
+         dimuat otomatis saat aplikasi dibuka. -->
+    <div class="actions" style="margin-top:8px;flex-wrap:wrap">
+     <input type="date" id="itbHistDate" class="dateInput" title="Tanggal riwayat untuk hasil ini (boleh diubah manual)">
+     <button class="secondary" onclick="loadDated('itb')" title="Muat hasil sesuai tanggal di kotak tanggal">MUAT TANGGAL INI</button>
+     <button class="danger" onclick="deleteDated('itb')" title="Hapus riwayat tanggal di kotak tanggal (folder data + cadangan browser)">HAPUS TANGGAL INI</button>
+     <button class="danger" onclick="deleteAllHistory('itb')" title="Hapus SEMUA riwayat ITEM TIDAK BERGERAK">HAPUS SEMUA RIWAYAT</button>
+     <select id="itbHistList" class="dateSelect" onchange="pickHistDate('itb',this.value)"></select>
+     <span class="pill" id="itbHistInfo">Riwayat ITEM TIDAK BERGERAK: 0 tanggal</span>
+    </div>
    </div>
    <div class="cpPanel">
     <div class="cpTitle">LOG PROSES</div>
@@ -3495,12 +3508,12 @@ h1.npbHero .npbHeroT{font-size:36px;font-weight:900;letter-spacing:3.5px;backgro
 </script>
 <script>
 "use strict";
-const DB_NAME="JadwalSyncOfflineDB", DB_VERSION=8; /* v1.43: +store sumber (slot file SUMBER) & sumberlog (riwayat backup upload) */
+const DB_NAME="JadwalSyncOfflineDB", DB_VERSION=9; /* v1.43: +store sumber & sumberlog; v2.96: +store itb (riwayat hasil ITEM TIDAK BERGERAK) */
 let db=null, dbOpening=null, idbAvailable=true;
 let scheduleState={result:[],diff:[],mismatch:[],missing:[],unknown:[],stats:null,plan:[],source:[]};
 let pbroState={raw:[],summary:[],stats:null,ftpromosi:{available:false,summary:[],stats:null}};
 let monitoringState={rows:[],stats:null,raw1:[],raw2:[]};
-let shownDate={schedule:null,pbro:null,monitoring:null};
+let shownDate={schedule:null,pbro:null,monitoring:null,itb:null};
 const $=id=>document.getElementById(id);
 const norm=v=>String(v==null?"":v).trim().toUpperCase().replace(/\s+/g," ");
 const fmt=n=>Number(n||0).toLocaleString("id-ID",{maximumFractionDigits:2});
@@ -3521,12 +3534,12 @@ function setStatus(id,msg,progress){$(id).textContent=msg;if(progress!==undefine
 function setStatusModule(modul,msg,progress){if(modul==="monitoring"){$("monitorStatus").textContent=msg;}else setStatus(modul+"Status",msg,progress);}
 function openDB(){
  if(!idbAvailable) return Promise.resolve(null);
- if(db && db.objectStoreNames.contains("schedule") && db.objectStoreNames.contains("pbro") && db.objectStoreNames.contains("settings") && db.objectStoreNames.contains("monitoring") && db.objectStoreNames.contains("sumber") && db.objectStoreNames.contains("sumberlog")) return Promise.resolve(db);
+ if(db && db.objectStoreNames.contains("schedule") && db.objectStoreNames.contains("pbro") && db.objectStoreNames.contains("settings") && db.objectStoreNames.contains("monitoring") && db.objectStoreNames.contains("sumber") && db.objectStoreNames.contains("sumberlog") && db.objectStoreNames.contains("itb")) return Promise.resolve(db);
  if(dbOpening) return dbOpening;
  if(!("indexedDB" in window)){idbAvailable=false;return Promise.resolve(null);}
  dbOpening=new Promise((resolve,reject)=>{
   const req=indexedDB.open(DB_NAME,DB_VERSION);
-  req.onupgradeneeded=()=>{const d=req.result;["schedule","pbro","settings","monitoring","sumber","sumberlog"].forEach(n=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n)});};
+  req.onupgradeneeded=()=>{const d=req.result;["schedule","pbro","settings","monitoring","sumber","sumberlog","itb"].forEach(n=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n)});};
   req.onsuccess=()=>{db=req.result;db.onversionchange=()=>{db.close();db=null;};resolve(db);};
   req.onerror=()=>reject(req.error||new Error("Gagal membuka database lokal."));
   req.onblocked=()=>reject(new Error("Database sedang dipakai tab lain. Tutup tab NPB NYELL lain lalu coba lagi."));
@@ -3534,7 +3547,7 @@ function openDB(){
  return dbOpening;
 }
 /* Konfigurasi modul: store IndexedDB + subfolder per fitur (folder simpan dirapikan) */
-const MODULES={schedule:{store:"schedule",folder:"JADWAL",label:"JADWAL",dateId:"scheduleHistDate",listId:"scheduleHistList",infoId:"scheduleHistInfo"},pbro:{store:"pbro",folder:"PBRO",label:"PBRO",dateId:"pbroHistDate",listId:"pbroHistList",infoId:"pbroHistInfo"},monitoring:{store:"monitoring",folder:"MONITORING",label:"MONITORING",dateId:"monitorHistDate",listId:"monitorHistList",infoId:"monitorHistInfo"}};
+const MODULES={schedule:{store:"schedule",folder:"JADWAL",label:"JADWAL",dateId:"scheduleHistDate",listId:"scheduleHistList",infoId:"scheduleHistInfo"},pbro:{store:"pbro",folder:"PBRO",label:"PBRO",dateId:"pbroHistDate",listId:"pbroHistList",infoId:"pbroHistInfo"},monitoring:{store:"monitoring",folder:"MONITORING",label:"MONITORING",dateId:"monitorHistDate",listId:"monitorHistList",infoId:"monitorHistInfo"},itb:{store:"itb",folder:"ITEM TIDAK BERGERAK",label:"ITEM TIDAK BERGERAK",dateId:"itbHistDate",listId:"itbHistList",infoId:"itbHistInfo"}};
 
 /* ===== LAPISAN FOLDER DATA (File System Access API) =====
    Struktur di folder pilihan pengguna (dipisah antar fitur):
@@ -4116,7 +4129,7 @@ async function npbPickInfo(handle){
  try{
   const info=await handle.getFileHandle("BACA_DULU_STRUKTUR_FOLDER.txt",{create:true});
   const w=await info.createWritable();
-  await w.write("NPB NYELL - STRUKTUR FOLDER DATA\n(alamat tetap yang direkomendasikan: \\\\192.168.44.44\\report\\NPB TITIP)\n\nHasil_Proses\\JADWAL\\<tanggal>.json     = hasil proses JADWAL per tanggal\nHasil_Proses\\PBRO\\<tanggal>.json       = hasil proses PBRO per tanggal (termasuk FT PROMOSI)\nHasil_Proses\\MONITORING\\<tanggal>.json = hasil proses MONITORING per tanggal\nData_Diproses\\<FITUR>\\<tanggal>\\<file> = file sumber yang dipakai saat upload (dipisah per fitur)\n\nHasil dimuat kembali lewat tombol MUAT TANGGAL INI di masing-masing modul.\nBila folder terasa tidak berfungsi, klik TES FOLDER di halaman login NPB NYELL.");
+  await w.write("NPB NYELL - STRUKTUR FOLDER DATA\n(alamat tetap yang direkomendasikan: \\\\192.168.44.44\\report\\NPB TITIP)\n\nHasil_Proses\\JADWAL\\<tanggal>.json     = hasil proses JADWAL per tanggal\nHasil_Proses\\PBRO\\<tanggal>.json       = hasil proses PBRO per tanggal (termasuk FT PROMOSI)\nHasil_Proses\\MONITORING\\<tanggal>.json = hasil proses MONITORING per tanggal\nHasil_Proses\\ITEM TIDAK BERGERAK\\<tanggal>.json = hasil proses ITEM TIDAK BERGERAK per tanggal (v2.96)\nData_Diproses\\<FITUR>\\<tanggal>\\<file> = file sumber yang dipakai saat upload (dipisah per fitur)\n\nHasil dimuat kembali lewat tombol MUAT TANGGAL INI di masing-masing modul.\nBila folder terasa tidak berfungsi, klik TES FOLDER di halaman login NPB NYELL.");
   await w.close();
  }catch(e){}
 }
@@ -4452,6 +4465,12 @@ function restoreModule(modul,rec,date,extraNote){
   pbroState={raw:rec.raw||[],summary:out.summary,stats:out.stats,ftpromosi:out.ftpromosi};
   if(out.stats){const fst=out.ftpromosi&&out.ftpromosi.stats;showPbro(out);setStatusModule(modul,"✓ Riwayat PBRO tanggal "+date+" dimuat. Disimpan: "+savedAt+". FT PROMOSI: QTY "+fmt(fst?fst.qty:0)+", ITEM "+fmt(fst?fst.item:0)+"."+note,100);}
   else setStatusModule(modul,"Riwayat tanggal "+date+" tidak lengkap.");
+ }else if(modul==="itb"){
+  /* v2.96: riwayat ITEM TIDAK BERGERAK — penerapan hasil lewat hook
+     window.__itbApply milik modul ITB (set lastOut + render + ringkasan);
+     status/pesan tetap lewat setStatusModule seperti modul lain. */
+  if(window.__itbApply&&window.__itbApply(rec)){setStatusModule(modul,"✓ Riwayat ITEM TIDAK BERGERAK tanggal "+date+" dimuat. Disimpan: "+savedAt+"."+note,100);}
+  else setStatusModule(modul,"Riwayat tanggal "+date+" tidak lengkap.");
  }else{
   monitoringState={rows:rec.rows||[],stats:rec.stats||null,raw1:rec.raw1||[],raw2:rec.raw2||[]};
   if(rec.stats)rec.stats.updated=savedAt;
@@ -4463,6 +4482,7 @@ function clearModuleView(modul){
  if(modul==="schedule"){$("scheduleResults").classList.add("hidden");scheduleState={result:[],diff:[],mismatch:[],missing:[],unknown:[],stats:null,plan:[],source:[]};$("scheduleXlsxBtn").disabled=true;}
  if(modul==="pbro"){$("pbroResults").classList.add("hidden");pbroState={raw:[],summary:[],stats:null,ftpromosi:{available:false,summary:[],stats:null}};$("pbroXlsxBtn").disabled=true;}
  if(modul==="monitoring"){$("monitorResults").classList.add("hidden");monitoringState={rows:[],stats:null,raw1:[],raw2:[]};$("monitorXlsxExportBtn").disabled=true;}
+ if(modul==="itb"&&window.__itbClear)window.__itbClear();
  updateCsvButtons();
  shownDate[modul]=null;
 }
@@ -10047,9 +10067,20 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       $("itbResults").classList.remove("hidden");
       var s = lastOut.stats, el = $("itbSummary"), ls = [];
       ls.push("<b>ITEM TIDAK BERGERAK selesai dalam " + ((Date.now() - t0) / 1000).toFixed(1) + " detik.</b> " + s.pluTotal + " PLU di TRNH &rarr; " + s.pluStuck + " PLU masuk laporan utama (dikeluarkan: " + s.excludedBlank + " kriteria kosong, " + s.excludedPtagR + " ptag R). Laporan utama tersimpan ke FOLDER DATA\\ITEM TIDAK BERGERAK\\ dan \\laporan\\; history_stock ke FOLDER DATA\\output\\.");
+      if (typeof s.totalGross === "number") ls.push("Total GROSS laporan utama: <b>Rp " + fmt(s.totalGross) + "</b>.");
       if (lastOut.infoTgl) ls.push("Tanggal proses (TGLUPD) " + esc(lastOut.infoTgl.tglProses) + " &rarr; H-1 (stock06) = " + esc(lastOut.infoTgl.h1) + ", H-3 (stock04) = " + esc(lastOut.infoTgl.h3) + ".");
       el.style.display = "block"; el.innerHTML = ls.map(function (l) { return "<div>" + l + "</div>"; }).join("");
       try { await writeHasil(); } catch (eF) { log("Catatan: laporan tidak ditulis ke folder — " + (eF.message || eF) + ". Gunakan SIMPAN HASIL KE FOLDER DATA / unduh CSV."); }
+      /* v2.96: simpan hasil ke RIWAYAT PER TANGGAL (MUAT TANGGAL INI) — pola
+         yang sama dengan JADWAL/PBRO/MONITORING: Hasil_Proses\ITEM TIDAK
+         BERGERAK\<tanggal>.json + cadangan browser; hasil terakhir dimuat
+         otomatis saat aplikasi dibuka (autoLoadLatest). */
+      try {
+        var dRiwayat = getProcessDateFolder();
+        var okRiwayat = await saveDatedResult("itb", dRiwayat, lastOut);
+        setStatusModule("itb", "✓ Hasil tersimpan ke riwayat tanggal " + dRiwayat + (okRiwayat ? " (folder data + cadangan browser)" : " (cadangan browser)") + " — muat ulang kapan pun lewat MUAT TANGGAL INI.", 100);
+        refreshHistoryUI();
+      } catch (eR) { setStatusModule("itb", "Riwayat tanggal ini gagal tersimpan: " + (eR.message || eR), 0); }
     } catch (e) {
       log("\u2717 GAGAL: " + (e.message || e));
       modal("ITEM TIDAK BERGERAK berhenti", esc(e.message || e));
@@ -10123,6 +10154,27 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       setTxt("itbPrevInfo", "Menampilkan " + p.body.length + " dari " + p.count + " baris laporan utama (12 kolom). History: " + nh + " PLU (41 kolom) — unduh CSV untuk isi penuh.");
     }
   }
+  /* v2.96: hook RIWAYAT — dipakai kode riwayat generik (loadDated /
+     autoLoadLatest / restoreModule) untuk menerapkan hasil ITB tersimpan:
+     set lastOut (tombol unduh CSV & SIMPAN HASIL langsung hidup), render
+     ringkasan + preview. __itbClear dipakai deleteAllHistory. */
+  window.__itbApply = function (out) {
+    if (!out || !out.stats) return false;
+    lastOut = out;
+    renderResults(out);
+    $("itbResults").classList.remove("hidden");
+    var s = out.stats, ls = [];
+    ls.push("<b>ITEM TIDAK BERGERAK — hasil riwayat.</b> " + s.pluTotal + " PLU di TRNH &rarr; " + s.pluStuck + " PLU masuk laporan utama (dikeluarkan: " + s.excludedBlank + " kriteria kosong, " + s.excludedPtagR + " ptag R).");
+    if (typeof s.totalGross === "number") ls.push("Total GROSS laporan utama: <b>Rp " + fmt(s.totalGross) + "</b>.");
+    if (out.infoTgl) ls.push("Tanggal proses (TGLUPD) " + esc(out.infoTgl.tglProses) + " &rarr; H-1 (stock06) = " + esc(out.infoTgl.h1) + ", H-3 (stock04) = " + esc(out.infoTgl.h3) + ".");
+    var el = $("itbSummary"); el.style.display = "block"; el.innerHTML = ls.map(function (l) { return "<div>" + l + "</div>"; }).join("");
+    return true;
+  };
+  window.__itbClear = function () {
+    lastOut = null;
+    $("itbResults").classList.add("hidden");
+    $("itbSummary").style.display = "none";
+  };
 })();
 </script>
 <script id="npbMenuNav">

@@ -281,6 +281,17 @@ Hasil (tersimpan otomatis, v2.5, dan bisa diunduh CSV):
   tetap angka mentah (aman diproses ulang/dibuka Excel).
 - history_stock.csv - SEMUA PLU, stok 31 hari lengkap -> HANYA
   ke FOLDER DATA\output\.
+- v2.96 - RIWAYAT HASIL PER TANGGAL (MUAT TANGGAL INI): setelah
+  PROSES, hasil otomatis tersimpan ke FOLDER
+  DATA\Hasil_Proses\ITEM TIDAK BERGERAK\<tanggal>.json + cadangan
+  browser - pola yang sama dengan JADWAL/PBRO/MONITORING. Hasil
+  TERAKHIR dimuat otomatis saat aplikasi dibuka; tanggal lain
+  dipilih di daftar riwayat lalu MUAT TANGGAL INI (unduh CSV dan
+  SIMPAN HASIL KE FOLDER DATA langsung aktif atas hasil yang dimuat).
+  HAPUS TANGGAL INI / HAPUS SEMUA RIWAYAT juga tersedia.
+- v2.96 - ringkasan proses menampilkan TOTAL GROSS laporan utama
+  dengan format rupiah (Rp 1.234.567,89) - kelanjutan perapian
+  kolom uang v2.95; kolom CSV tetap angka mentah.
 
 LAIN-LAIN (BUKAN FITUR PROSES)
 ------------------------------
