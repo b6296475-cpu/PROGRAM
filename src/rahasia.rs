@@ -105,7 +105,7 @@ mod dpapi {
     }
 }
 
-fn ke_hex(b: &[u8]) -> String {
+pub fn ke_hex(b: &[u8]) -> String {
     let mut s = String::with_capacity(b.len() * 2);
     for v in b {
         s.push_str(&format!("{:02x}", v));
@@ -113,7 +113,7 @@ fn ke_hex(b: &[u8]) -> String {
     s
 }
 
-fn dari_hex(s: &str) -> Option<Vec<u8>> {
+pub fn dari_hex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 {
         return None;
     }

@@ -192,3 +192,59 @@ fn uji_sesi_rate_limit_login() {
     let _ = std::fs::remove_dir_all(&srv.test_dir);
     assert!(pf.ringkas(), "ada uji rate limit yang gagal");
 }
+
+/// v3.01 (blueprint T6): MIGRASI ARGON2ID TRANSPARAN lewat API nyata —
+/// login pertama menurunkan rekaman bayangan (sesi-sandi.json milik
+/// server uji ini), login kedua tetap sah (jalur argon2id), dan sandi
+/// salah tetap ditolak.
+#[test]
+fn uji_sandi_argon2id_migrasi() {
+    let mut pf = PassFail::new();
+    let mut srv = Server::spawn("auth-argon", &[]);
+
+    println!("== A. login pertama: sah + rekaman bayangan diturunkan ==");
+    let r = srv.jpost(
+        "auth/login",
+        r#"{"username":"adminuji","password":"sandi-admin-uji"}"#,
+    );
+    pf.cek(
+        r.status == 200 && r.json()["ok"] == json!(true),
+        &format!("login pertama ok ({})", r.text()),
+        &format!("login pertama: {} {}", r.status, r.text()),
+    );
+    let p = &srv.sandi_path;
+    pf.cek(
+        p.exists(),
+        "file bayangan sesi-sandi.json tercipta",
+        "file bayangan tidak tercipta",
+    );
+    let txt = std::fs::read_to_string(p).unwrap_or_default();
+    pf.cek(
+        txt.contains("\"u\"") && txt.contains("adminuji") && txt.contains("\"fp\"") && txt.contains("\"h\""),
+        &format!("rekaman memuat user + sidik jari + hash ({})", txt),
+        &format!("rekaman tidak lengkap: {}", txt),
+    );
+
+    println!("== B. login kedua tetap sah (jalur argon2id) ==");
+    let r = srv.jpost(
+        "auth/login",
+        r#"{"username":"adminuji","password":"sandi-admin-uji"}"#,
+    );
+    pf.cek(
+        r.status == 200 && r.json()["ok"] == json!(true),
+        "login kedua ok (argon2id aktif)",
+        &format!("login kedua: {} {}", r.status, r.text()),
+    );
+
+    println!("== C. sandi salah tetap ditolak (via argon2id / lawas) ==");
+    let r = srv.jpost("auth/login", r#"{"username":"adminuji","password":"salah-total"}"#);
+    pf.cek(
+        r.status == 403 && r.text().contains("Nama pengguna atau kata sandi salah."),
+        "sandi salah ditolak",
+        &format!("sandi salah: {} {}", r.status, r.text()),
+    );
+
+    srv.henti();
+    let _ = std::fs::remove_dir_all(&srv.test_dir);
+    assert!(pf.ringkas(), "ada uji migrasi argon2id yang gagal");
+}

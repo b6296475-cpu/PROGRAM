@@ -1,13 +1,14 @@
 [package]
 name = "bli"
-# v3.00: BLUEPRINT Fase 1 lanjutan — T5: tolak komponen symlink/junction
-# pada semua jalur fs/* (paths::tolak_symlink; serangan escape-root lewat
-# tautan ditanam di folder data kini 403); T7: token bot Telegram
-# diproteksi DPAPI Windows saat istirahat di config.json (src/rahasia.rs;
-# nilai polos lawas tetap diterima, migrasi otomatis saat simpan).
-# (v2.99: sesi backend T3; v2.98: RNG fail-closed, batas body, guard
-# Origin — lihat BLUEPRINT-STATUS.md.)
-version = "3.0.0"
+# v3.01: BLUEPRINT Fase 1 temuan T6 — SANDI SESI BACKEND Argon2id:
+# verifikasi login kini dua jalur — rekaman bayangan Argon2id
+# (akun\sesi-sandi.json, diturunkan otomatis saat login sah pertama,
+# tahan rotasi sandi via sidik jari fp) lalu rantai sha256 lawas sebagai
+# kompatibilitas + pemicu migrasi. Hash lawas pengguna.json tidak diubah
+# (frontend masih memakainya — sisa dicatat di temuan T12).
+# (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
+# v2.98: RNG fail-closed, batas body, guard Origin.)
+version = "3.1.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
@@ -30,6 +31,11 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 # v2.99 (blueprint T3): verifikasi sandi di backend — sha256 rantai 3000
 # putaran PERSIS mesin frontend (lihat src/auth.rs).
 sha2 = "0.10"
+# v3.01 (blueprint T6): hash sandi memory-hard Argon2id untuk rekaman
+# bayangan migrasi (src/auth.rs) — murni Rust, tanpa dependensi C,
+# aman untuk build Windows CI. Hanya fitur "alloc" (buffer blok RAM);
+# PHC string/rand/zeroize tidak dipakai — hanya hash mentah ke hex.
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 
 [target.'cfg(windows)'.dependencies]
 tao = "0.38"

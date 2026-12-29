@@ -143,6 +143,9 @@ pub struct Server {
     pub app_dir: PathBuf,
     pub test_dir: PathBuf,
     pub log_path: PathBuf,
+    /// v3.01 (T6): jalur file rekaman bayangan sandi (sesi-sandi.json)
+    /// milik server uji ini (env BLI_TEST_SANDI_JSON).
+    pub sandi_path: PathBuf,
 }
 
 impl Server {
@@ -175,6 +178,9 @@ impl Server {
         };
         let log_path = test_dir.join("server.log");
         let log_file = std::fs::File::create(&log_path).expect("gagal membuat log server");
+        // v3.01 (blueprint T6): file rekaman bayangan sandi Argon2id milik
+        // server uji ini (tiap server punya folder uji sendiri).
+        let sandi_path = test_dir.join("sesi-sandi.json");
         let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_Bli"));
         cmd.arg(port.to_string())
             .env("BLI_APP_DIR", app_dir)
@@ -183,6 +189,7 @@ impl Server {
             // akun uji (admin + operator, sandi diketahui) lewat seam env
             // — backend kini menerima /api/auth/login sungguhan.
             .env("BLI_TEST_AKUN_JSON", tulis_akun_uji())
+            .env("BLI_TEST_SANDI_JSON", &sandi_path)
             .stdout(std::process::Stdio::from(log_file))
             .stderr(std::process::Stdio::null());
         for (k, v) in env_tambahan {
@@ -219,6 +226,7 @@ impl Server {
             app_dir: app_dir.to_path_buf(),
             test_dir: test_dir.to_path_buf(),
             log_path,
+            sandi_path,
         }
     }
 
