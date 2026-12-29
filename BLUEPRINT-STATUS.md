@@ -112,17 +112,46 @@ ditolak/logout/rate limit) + harness login sesi di tests/common.
 | T6 | Sandi: hash SHA-256 berulang di frontend | COMPLETED v3.01 (jalur backend) — sesi kini diverifikasi dengan Argon2id memory-hard (19 MiB, 2 putaran, 1 jalur — opsi kedua RFC 9106) lewat rekaman bayangan akun\sesi-sandi.json: diturunkan otomatis saat login sah pertama; tahan rotasi sandi frontend lewat sidik jari fp (fp beda → verifikasi lawas → turun ulang); file hilang/rusak TIDAK pernah memutus login (jalur rantai sha256 lawas tetap sah); uji unit migrasi+rotasi+kehilangan + integrasi API. Hash lawas di pengguna.json sengaja tidak dihapus — frontend masih memverifikasi sendiri (lanjutan = T12) |
 | T7 | Token Telegram (otp_bot_token) tersimpan polos di config.json | COMPLETED v3.00 — src/rahasia.rs: nilai diproteksi DPAPI Windows (CryptProtectData, cakupan pengguna, UI-forbidden; format "dpapi:"+hex) SAAT DISIMPAN; di memori tetap polos. config lawas polos tetap diterima (sunting manual saat tertutup tetap bisa) & terenkripsi otomatis pada simpan berikutnya; blob dari mesin/akun lain → kosong (fail closed); gagal proteksi → simpan polos agar fitur tidak putus. non-Windows = identitas (dev/uji). Log tetap hanya versi termasking (mask_token). Compile Windows diverifikasi silang (x86_64-pc-windows-msvc, windows-sys 0.59 feature Win32_Security_Cryptography) |
 | T8 | Updater: SHA-pinned + validasi versi ada; checksum paket belum ditandatangani | PLANNED (Fase 4 — manifest tepercaya/tanda tangan) |
-| T9 | Benchmark performa (CSV/RAM/peak RSS) belum ada angka dasar tertulis | PLANNED (Fase 0 lanjutan / input Fase 2) |
+| T9 | Benchmark performa (CSV/RAM/peak RSS) belum ada angka dasar tertulis | COMPLETED v3.2 — bin bench-dasar: dataset uji TETAP (LCG berbenih, tanpa tanggal berjalan), arsitektur induk/anak (tiap fitur di proses sendiri supaya VmHWM murni per fitur), 6 fitur mesin (line00, kkso, dpddup, expdate, perubahan, itb); uji tests/benchmark.rs menjaga bin jalan di CI tanpa asersi waktu; angka acuan di tabel 1e |
 | T10 | CI: build.yml memakai konten: write + push otomatis komit dist | PLANNED (Fase 4: pisahkan workflow test vs release, permission minimum) |
 | T11 | /api/rollback tetap tanpa guard sesi (audit v2.99): siapa pun dengan token aplikasi bisa memutar balik versi | PLANNED — SENGAJA ditunda: rollback = jalur PEMULIHAN DARURAT, harus hidup saat login/akun bermasalah; rencana: guard sesi peran APA PUN sah (bukan hanya admin) + pintu darurat terdokumentasi |
 | T12 | (turunan T6, audit v3.01) Frontend masih memverifikasi sandi sendiri dengan rantai sha256 dan hash lawas tetap tersimpan di akun\pengguna.json — offline brute-force hash lawas masih mungkin | PLANNED — setelah semua jalur yakin sesi backend: frontend mendelegasikan login penuh ke /api/auth/login, lalu hash lawas dihapus per pengguna saat migrasi Argon2id selesai (rekaman fp menandai siapa yang sudah) |
 
-### 1e. Benchmark (status: PLANNED)
+### 1e. Benchmark dasar (status: COMPLETED v3.2 — pintu masuk Fase 2)
 
-Belum ada benchmark tertulis. Basis pengukuran yang tersedia hari ini:
-uji gen-golden (konsistensi mesin), durasi di log proses per fitur
-(detik, 1 desimal), dan uji streaming XLSX v2.2 (byte-exact). Angka
-dasar RAM/CPU akan dicatat di file ini saat Fase 2 dimulai.
+Alat: `cargo run --bin bench-dasar` (mode penuh) / `--kecil` (uji CI).
+Dataset uji TETAP — dibangkitkan LCG berbenih (30.000 baris/fitur,
+ITB 10.000; PRDCD berputar 50 ribu — realistis mengulang PLU), tanpa
+ketergantungan tanggal berjalan (tanggal proses dikunci), sehingga
+angka ANTAR VERSI bisa dibandingkan. Tiap fitur dijalankan di PROSES
+TERPISAH (induk memanggil anak `--anak <fitur>`) supaya peak RSS
+(VmHWM) murni milik fitur itu. Profil DEV (opt-level 1 — sama dengan
+profil uji CI); angka absolut lebih besar dari rilis, perbandingan
+antar versi tetap bermakna. Tidak ada asersi waktu (benchmark
+mengukur, bukan menggagalkan build).
+
+Angka acuan (sandbox Linux x86_64, profil DEV, 2026-12-29 — angka
+lokal vs runner CI akan beda; catat lingkungan saat membandingkan):
+
+| Fitur | Baris data | Waktu proses (ms) | Peak RSS VmHWM (KB) | Hasil (byte) |
+|---|---|---|---|---|
+| line00 | 30.000 | 365,5 | 142.016 | 4.346.509 |
+| kkso | 30.000 | 701,5 | 216.016 | 8.881.861 |
+| dpddup | 30.000 | 723,1 | 273.720 | 7.909.667 |
+| expdate | 30.000 | 700,4 | 219.712 | 4.836.758 |
+| perubahan | 30.000 | 650,2 | 32.844 | 30.006* |
+| itb | 10.000 | 1.974,9 | 553.876 | 1.095.913 |
+
+*perubahan: hasil = jumlah baris terproses (bukan byte keluaran).
+
+Pengamatan awal untuk Fase 2 (Performance):
+- ITB jauh paling berat: ~2 detik & 554 MB peak untuk 10 ribu
+  produk (pola: 2 file TRNH × 155 kolom × 31 hari stok) — target
+  optimalisasi #1 (streaming/HashMap permintaan-kecil).
+- Mesin CSV lain ~0,4–0,7 detik @30 ribu baris, RAM 140–274 MB
+  (sebanding ukuran isi) — sehat untuk ukuran data nyata DC.
+- Bila menambah baris dataset/parameter benchmark, angka acuan tabel
+  ini WAJIB dicatat ulang (definisi benchmark berubah).
 
 ---
 
@@ -130,7 +159,7 @@ dasar RAM/CPU akan dicatat di file ini saat Fase 2 dimulai.
 
 | Fase | Fokus | Status | Versi |
 |---|---|---|---|
-| 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan | COMPLETED (dokumen ini); benchmark PLANNED (T9) | v2.98 |
+| 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia | COMPLETED (T1–T7); sisa PLANNED (T11 rollback, T12 delegasi login frontend) | v2.98–v3.01 |
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | PLANNED (tunggu T9) | — |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
@@ -142,8 +171,9 @@ origin guard, batas per endpoint, sanity RNG, tolak symlink) +
 tests/auth_flow.rs (3 uji: sesi backend & role palsu ditolak, rate
 limit login, migrasi argon2id transparan) + unit src/rahasia.rs
 (3 uji DPAPI putar/legacy/asing) + unit src/auth.rs (2 uji argon2id:
-putar murni, migrasi+rotasi+kehilangan file).
-Semua 23 suite (184 uji) wajib hijau sebelum rilis tiap batch.
+putar murni, migrasi+rotasi+kehilangan file) + tests/benchmark.rs
+(1 uji: bench-dasar lari penuh semua fitur di CI, mode --kecil).
+Semua 24 suite (185 uji) wajib hijau sebelum rilis tiap batch.
 
 ## 3. Rencana batch berikutnya (urut, satu batch per rilis)
 
@@ -152,7 +182,9 @@ Semua 23 suite (184 uji) wajib hijau sebelum rilis tiap batch.
    SELESAI di v3.00.
 3. ~~Fase 1 inti-3: T6 sandi Argon2id + migrasi~~ — SELESAI di v3.01
    (rekaman bayangan; sisa frontend dicatat di T12).
-4. Fase 0 lanjutan: T9 benchmark dasar (waktu proses & peak RSS per
-   fitur pada dataset uji tetap) → pintu masuk Fase 2.
+4. ~~Fase 0 lanjutan: T9 benchmark dasar~~ — SELESAI di v3.2
+   (tabel angka acuan di 1e).
 5. (audit v2.99) T11: gerbang sesi untuk rollback — sesi peran APA PUN
    sah (bukan hanya admin), jalur darurat CLI terdokumentasi.
+6. Fase 2 Performance (T9 selesai — angka dasar tersedia): mulai dari
+   ITB (paling berat: ~2 dtk & 554 MB @10 ribu produk, lihat 1e).
