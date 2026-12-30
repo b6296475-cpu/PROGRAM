@@ -38,9 +38,14 @@ pub struct ExpError {
     pub log: Vec<String>,
 }
 
+/// v3.6 (Fase 2 batch-3): sel laporan SELALU string JSON (pembulatan/
+/// format sudah diterapkan cell() — angka f64 keluar sebagai string
+/// berformat js_num_string/js_tofix, tanggal fmt_date), jadi baris cukup
+/// `Vec<Vec<String>>` — pohon Value per sel tidak pernah dibangun.
+#[derive(serde::Serialize)]
 pub struct ExpReport {
     pub header: Vec<String>,
-    pub rows: Vec<Vec<Value>>,
+    pub rows: Vec<Vec<String>>,
     pub count: usize,
 }
 
@@ -61,7 +66,47 @@ pub struct ExpOutput {
     pub log: Vec<String>,
 }
 
+/// v3.6 (Fase 2 batch-3): serialisasi LANGSUNG — bentuk JSON sama dengan
+/// to_value() (reports sebagai OBJEK berpeta nama-laporan; `log` TIDAK
+/// disertakan — pemanggil API membungkusnya di {"log":...,"result":...}).
+impl serde::Serialize for ExpOutput {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(3))?;
+        map.serialize_entry("reports", &ExpReportMapSer(self))?;
+        map.serialize_entry("stats", &self.stats)?;
+        map.serialize_entry("notes", &self.notes)?;
+        map.end()
+    }
+}
+
+/// reports sebagai OBJEK JSON {nama: laporan} (cermin to_value).
+struct ExpReportMapSer<'a>(&'a ExpOutput);
+
+impl<'a> serde::Serialize for ExpReportMapSer<'a> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.reports.len()))?;
+        for (name, rep) in &self.0.reports {
+            map.serialize_entry(name, rep)?;
+        }
+        map.end()
+    }
+}
+
 impl ExpOutput {
+    /// v3.6 (Fase 2 batch-3): serialisasi LANGSUNG ke teks JSON — pohon
+    /// Value tidak dibangun di jalur API/benchmark (pola v3.5/v3.6).
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
     pub fn to_value(&self) -> Value {
         let mut reports = serde_json::Map::new();
         for (name, rep) in &self.reports {
@@ -95,13 +140,6 @@ const COLS_RM: [&str; 21] = ["PRDCD", "NAMA", "LPP", "ZONA", "LT", "TIPE", "LOKA
 const COLS_FIFO: [&str; 21] = ["PRDCD", "NAMA", "LPP", "ZONA", "LT", "TIPE", "LOKASI", "QTY", "QST", "KDSB", "FRAC", "CTN", "EXP_DATE", "EXP_MIN", "LOKST", "ED_STORAGE", "UMUR_EXIST", "TPAJANG", "PERSN", "KET", "ITEM"];
 const COLS_RES: [&str; 8] = ["ZONA", "EXPIRED", "MINUMUR", "MAXUMUR", "NORMAL", "NOTPAJANG", "TDKUMUR", "NOWAJAR"];
 const RES_KET: [&str; 7] = ["EXPIRED", "Mendekati Exp", "Di atas Umur Produck", "Normal", "Tidak ada Turun Pajang", "Tidak ada Umur Produck", "Tidak Wajar"];
-
-fn is_dec2(c: &str) -> bool {
-    matches!(c, "CTN" | "ED_STORAGE" | "UMUR_EXIST" | "TPAJANG" | "PERSN")
-}
-fn is_date(c: &str) -> bool {
-    matches!(c, "EXP_DATE" | "EXP_MIN")
-}
 
 /* ---------------- baris ST (gabungan DISPLAY + STORAGE) ---------------- */
 
@@ -169,54 +207,39 @@ impl Default for StRow {
 
 impl StRow {
     /// sel laporan — persis cell() JS: tanggal, toFixed(2), String(angka), rtrim.
-    fn cell(&self, c: &str) -> Value {
-        let v: Value = match c {
-            "PRDCD" => json!(self.prdcd),
-            "NAMA" => json!(self.nama),
-            "LOKASI" => json!(self.lokasi),
-            "QTY" => json!(self.qty),
-            "KDSB" => json!(self.kdsb),
-            "CTN" => json!(self.ctn),
-            "EXP_DATE" => json!(self.exp_date),
-            "EXP_MIN" => json!(self.exp_min),
-            "LOKST" => json!(self.lokst),
-            "ED_STORAGE" => json!(self.ed_storage),
-            "UMUR_EXIST" => json!(self.umur_exist),
-            "TPAJANG" => json!(self.tpajang),
-            "PERSN" => json!(self.persn),
-            "KETERANGAN" => json!(self.keterangan),
-            "PENJELASAN" => json!(self.penjelasan),
-            "LPP" => json!(self.lpp),
-            "ZONA" => json!(self.zona),
-            "LT" => json!(self.lt),
-            "TIPE" => json!(self.tipe),
-            "FRAC" => json!(self.frac),
-            "ITEM" => json!(self.item),
-            "CAT_COD" => json!(self.cat_cod),
-            "KATEGORI" => json!(self.kategori),
-            "QST" => json!(self.qst),
-            "KET" => json!(self.ket),
-            _ => json!(""),
-        };
-        match &v {
-            Value::Number(n) => {
-                let f = n.as_f64().unwrap_or(0.0);
-                if is_date(c) {
-                    json!("") // tanggal selalu string, bukan angka
-                } else if is_dec2(c) {
-                    json!(js_tofix(f, 2))
-                } else {
-                    json!(js_num_string(f))
-                }
-            }
-            Value::String(s) => {
-                if is_date(c) {
-                    json!(fmt_date(s))
-                } else {
-                    json!(js_rtrim(s))
-                }
-            }
-            _ => v,
+    ///
+    /// v3.6 (Fase 2 batch-3): sel = String berformat FINAL (keluaran JSON
+    /// identik — versi lawas membangun Value DUA kali lalu memformatnya;
+    /// tiap sel selalu berakhir JSON string: tanggal -> fmt_date, angka
+    /// -> js_num_string / js_tofix(2), teks -> js_rtrim).
+    fn cell(&self, c: &str) -> String {
+        match c {
+            "PRDCD" => js_rtrim(&self.prdcd),
+            "NAMA" => js_rtrim(&self.nama),
+            "LOKASI" => js_rtrim(&self.lokasi),
+            "QTY" => js_num_string(self.qty),
+            "KDSB" => js_rtrim(&self.kdsb),
+            "CTN" => js_tofix(self.ctn, 2),
+            "EXP_DATE" => fmt_date(&self.exp_date),
+            "EXP_MIN" => fmt_date(&self.exp_min),
+            "LOKST" => js_rtrim(&self.lokst),
+            "ED_STORAGE" => js_tofix(self.ed_storage, 2),
+            "UMUR_EXIST" => js_tofix(self.umur_exist, 2),
+            "TPAJANG" => js_tofix(self.tpajang, 2),
+            "PERSN" => js_tofix(self.persn, 2),
+            "KETERANGAN" => js_rtrim(&self.keterangan),
+            "PENJELASAN" => js_rtrim(&self.penjelasan),
+            "LPP" => js_num_string(self.lpp),
+            "ZONA" => js_rtrim(&self.zona),
+            "LT" => js_rtrim(&self.lt),
+            "TIPE" => js_rtrim(&self.tipe),
+            "FRAC" => js_num_string(self.frac),
+            "ITEM" => js_num_string(self.item),
+            "CAT_COD" => js_rtrim(&self.cat_cod),
+            "KATEGORI" => js_rtrim(&self.kategori),
+            "QST" => js_num_string(self.qst),
+            "KET" => js_rtrim(&self.ket),
+            _ => String::new(),
         }
     }
 }
@@ -553,13 +576,13 @@ fn exp_run_inner(inp: &ExpInput, log: &mut Vec<String>, notes: &mut Vec<String>)
             let key = format!("{}|{}", pad_js(&r.zona, 2), js_rtrim(&r.keterangan));
             *cnt.entry(key).or_insert(0) += 1;
         }
-        let rows: Vec<Vec<Value>> = zones
+        let rows: Vec<Vec<String>> = zones
             .iter()
             .map(|z| {
                 let zz = if starts(z, "NR") { "00" } else { z };
-                let mut row: Vec<Value> = vec![json!(zz)];
+                let mut row: Vec<String> = vec![zz.to_string()];
                 for kv in RES_KET.iter() {
-                    row.push(json!(format!("{}", cnt.get(&format!("{}|{}", pad_js(zz, 2), kv)).copied().unwrap_or(0))));
+                    row.push(format!("{}", cnt.get(&format!("{}|{}", pad_js(zz, 2), kv)).copied().unwrap_or(0)));
                 }
                 row
             })
@@ -703,21 +726,29 @@ pub fn input_from_value(v: &Value) -> Result<ExpInput, String> {
                     })
                     .collect()
             } else {
+                // v3.6 (Fase 2 batch-3): STREAMING — peta BTreeMap per
+                // baris tidak dibangun (lihat KksoDictIter).
                 let text = t["text"].as_str().unwrap_or("");
-                let (header, rows) = csv_dict_kkso(text);
+                let it = KksoDictIter::new(text);
                 for n in ["PRDCD", "KDSB", "FRAC", "CAT_COD"] {
-                    if !header.iter().any(|h| h == n) {
+                    if !it.header.iter().any(|h| h == n) {
                         return Err(format!("MASTERDC: kolom {} tidak ada.", n));
                     }
                 }
-                rows.iter()
-                    .map(|r| MdcRec {
-                        prdcd: r.get("PRDCD").cloned().unwrap_or_default(),
-                        kdsb: r.get("KDSB").cloned().unwrap_or_default(),
-                        frac: to_num(r.get("FRAC").cloned().unwrap_or_default().as_str()),
-                        cat_cod: r.get("CAT_COD").cloned().unwrap_or_default(),
-                    })
-                    .collect()
+                let c_p = it.find_col(&["PRDCD"]);
+                let c_k = it.find_col(&["KDSB"]);
+                let c_f = it.find_col(&["FRAC"]);
+                let c_c = it.find_col(&["CAT_COD"]);
+                let mut out: Vec<MdcRec> = Vec::new();
+                for r in it {
+                    out.push(MdcRec {
+                        prdcd: nstr_kkso(&r, &c_p),
+                        kdsb: nstr_kkso(&r, &c_k),
+                        frac: to_num(&nstr_kkso(&r, &c_f)),
+                        cat_cod: nstr_kkso(&r, &c_c),
+                    });
+                }
+                out
             }
         }
         _ => Vec::new(),
@@ -799,6 +830,14 @@ mod tests {
                         canon_json(&got),
                         canon_json(&sc["result"]),
                         "skenario {}: hasil beda dari golden",
+                        name
+                    );
+                    // v3.6 (Fase 2 batch-3): serialisasi LANGSUNG dari struct
+                    // harus setara pohon to_value (Value bebas urutan kunci).
+                    let langsung = serde_json::to_value(&out).unwrap_or(Value::Null);
+                    assert_eq!(
+                        langsung, got,
+                        "skenario {}: serialisasi struct != to_value",
                         name
                     );
                     let golden_log: Vec<String> = sc["log"]

@@ -100,7 +100,10 @@ struct StorRow {
     qty: f64,
 }
 
-#[derive(Clone)]
+/// v3.6 (Fase 2 batch-3): derive Serialize — kunci/kunci-indeks sama
+/// dengan to_value() (rename_all UPPERCASE; r#type -> "TYPE").
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "UPPERCASE")]
 pub struct So2Row {
     prdcd: String,
     frac: f64,
@@ -143,6 +146,7 @@ impl So2Row {
     }
 }
 
+#[derive(serde::Serialize)]
 pub struct KksoReport {
     pub header: Vec<String>,
     pub rows: Vec<Vec<Value>>,
@@ -159,6 +163,9 @@ impl KksoReport {
     }
 }
 
+/// v3.6 (Fase 2 batch-3): serialisasi LANGSUNG — bentuk JSON sama dengan
+/// to_value() (reports sebagai OBJEK berpeta nama-laporan; `log` TIDAK
+/// disertakan — pemanggil API membungkusnya di {"log":...,"result":...}).
 pub struct KksoOutput {
     pub reports: Vec<(String, KksoReport)>,
     pub stats: Value,
@@ -171,7 +178,50 @@ pub struct KksoOutput {
     pub log: Vec<String>,
 }
 
+impl serde::Serialize for KksoOutput {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(8))?;
+        map.serialize_entry("reports", &ReportMapSer(self))?;
+        map.serialize_entry("stats", &self.stats)?;
+        map.serialize_entry("notes", &self.notes)?;
+        map.serialize_entry("dateKey", &self.date_key)?;
+        map.serialize_entry("b", &self.b)?;
+        map.serialize_entry("h", &self.h)?;
+        map.serialize_entry("tx", &self.tx)?;
+        map.serialize_entry("so2", &self.so2)?;
+        map.end()
+    }
+}
+
+/// reports sebagai OBJEK JSON {nama: laporan} (cermin to_value).
+struct ReportMapSer<'a>(&'a KksoOutput);
+
+impl<'a> serde::Serialize for ReportMapSer<'a> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.reports.len()))?;
+        for (name, rep) in &self.0.reports {
+            map.serialize_entry(name, rep)?;
+        }
+        map.end()
+    }
+}
+
 impl KksoOutput {
+    /// v3.6 (Fase 2 batch-3): serialisasi LANGSUNG ke teks JSON — pohon
+    /// serde_json::Value hasil to_value() (terukur ~2x ukuran keluaran
+    /// untuk 30 ribu SO2) tidak pernah dibangun di jalur API/benchmark.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
     pub fn to_value(&self) -> Value {
         let mut reports = serde_json::Map::new();
         for (name, rep) in &self.reports {
@@ -193,41 +243,34 @@ impl KksoOutput {
 fn read_masterdc(src: &TabSrc, ctx: &mut Ctx) -> Vec<MdcRow> {
     match src {
         TabSrc::Csv(text) => {
-            let (header, rows) = csv_dict_kkso(text);
-            let cp = find_col_kkso(&header, &["PRDCD", "PLU"]);
-            let cd = find_col_kkso(&header, &["CAT_COD"]);
-            let ca = find_col_kkso(&header, &["ACOST"]);
-            let cl = find_col_kkso(&header, &["LCOST"]);
-            let cf = find_col_kkso(&header, &["FRAC"]);
-            let clt = find_col_kkso(&header, &["LT"]);
+            // v3.6 (Fase 2 batch-3): STREAMING — peta BTreeMap per baris
+            // tidak dibangun; kolom dicari sekali lewat indeks.
+            let it = KksoDictIter::new(text);
+            let cp = it.find_col(&["PRDCD", "PLU"]);
+            let cd = it.find_col(&["CAT_COD"]);
+            let ca = it.find_col(&["ACOST"]);
+            let cl = it.find_col(&["LCOST"]);
+            let cf = it.find_col(&["FRAC"]);
+            let clt = it.find_col(&["LT"]);
             ctx.warn_cols(
                 "MASTERDC.CSV",
-                &header,
+                &it.header,
                 &[("PRDCD/PLU", cp), ("CAT_COD", cd), ("ACOST", ca), ("LCOST", cl)],
             );
-            rows
-                .iter()
-                .map(|r| {
-                    let g = |c: &Option<usize>, def: &str| -> String {
-                        match c {
-                            Some(i) => r
-                                .get(&header[*i])
-                                .cloned()
-                                .unwrap_or_else(|| def.to_string()),
-                            None => def.to_string(),
-                        }
-                    };
-                    MdcRow {
-                        prdcd: s_trim(&g(&cp, "")),
-                        desc2: String::new(),
-                        cat_cod: s_trim(&g(&cd, "")),
-                        acost: to_num(&g(&ca, "0")),
-                        lcost: to_num(&g(&cl, "0")),
-                        frac: to_num(&g(&cf, "0")),
-                        lt: s_trim(&g(&clt, "")),
-                    }
-                })
-                .collect()
+            let mut out = Vec::new();
+            for r in it {
+                let g = |c: &Option<usize>| -> String { nstr_kkso(&r, c) };
+                out.push(MdcRow {
+                    prdcd: s_trim(&g(&cp)),
+                    desc2: String::new(),
+                    cat_cod: s_trim(&g(&cd)),
+                    acost: to_num(&g(&ca)),
+                    lcost: to_num(&g(&cl)),
+                    frac: to_num(&g(&cf)),
+                    lt: s_trim(&g(&clt)),
+                });
+            }
+            out
         }
         TabSrc::Dbf(buf) => {
             let t = parse_dbf(buf);
@@ -269,23 +312,19 @@ fn v_str(v: Option<&Value>) -> String {
 fn read_stor(src: &TabSrc, ctx: &mut Ctx) -> Vec<StorRow> {
     match src {
         TabSrc::Csv(text) => {
-            let (header, rows) = csv_dict_kkso(text);
-            let cp = find_col_kkso(&header, &["PRDCD", "PLU"]);
-            let cq = find_col_kkso(&header, &["QTY", "QTY_IN_STORAGE"]);
-            ctx.warn_cols("STOR.CSV", &header, &[("PRDCD/PLU", cp), ("QTY", cq)]);
-            rows
-                .iter()
-                .map(|r| StorRow {
-                    prdcd: s_trim(&match cp {
-                        Some(i) => r.get(&header[i]).cloned().unwrap_or_default(),
-                        None => String::new(),
-                    }),
-                    qty: to_num(&match cq {
-                        Some(i) => r.get(&header[i]).cloned().unwrap_or_default(),
-                        None => String::new(),
-                    }),
-                })
-                .collect()
+            // v3.6 (Fase 2 batch-3): STREAMING (lihat read_masterdc).
+            let it = KksoDictIter::new(text);
+            let cp = it.find_col(&["PRDCD", "PLU"]);
+            let cq = it.find_col(&["QTY", "QTY_IN_STORAGE"]);
+            ctx.warn_cols("STOR.CSV", &it.header, &[("PRDCD/PLU", cp), ("QTY", cq)]);
+            let mut out = Vec::new();
+            for r in it {
+                out.push(StorRow {
+                    prdcd: s_trim(&nstr_kkso(&r, &cp)),
+                    qty: to_num(&nstr_kkso(&r, &cq)),
+                });
+            }
+            out
         }
         TabSrc::Dbf(buf) => {
             let t = parse_dbf(buf);
@@ -429,13 +468,14 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
     let tgl_dbf = format!("{}{}{}", y, b, h);
     for f in &mstx_use {
         let mut rows_this_file: Vec<MutRow> = Vec::new();
-        let (header, rows) = csv_dict_kkso(&f.text);
-        let h_gudang = find_col_kkso(&header, &["GUDANG"]);
-        let c_r = find_col_kkso(&header, &["RTYPE"]);
-        let c_t = find_col_kkso(&header, &["TOKO"]);
-        let c_p = find_col_kkso(&header, &["PRDCD"]);
-        let c_q = find_col_kkso(&header, &["QTY"]);
-        let c_tg = find_col_kkso(&header, &["TANGGAL1"]);
+        // v3.6 (Fase 2 batch-3): STREAMING — MSTXHG bisa jutaan baris.
+        let it = KksoDictIter::new(&f.text);
+        let h_gudang = it.find_col(&["GUDANG"]);
+        let c_r = it.find_col(&["RTYPE"]);
+        let c_t = it.find_col(&["TOKO"]);
+        let c_p = it.find_col(&["PRDCD"]);
+        let c_q = it.find_col(&["QTY"]);
+        let c_tg = it.find_col(&["TANGGAL1"]);
         // kolom wajib: PRDCD, QTY, RTYPE, TOKO
         let mut mm_h: Vec<&str> = Vec::new();
         if c_p.is_none() {
@@ -455,34 +495,28 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
                 "Kolom {} tidak ditemukan di {}. Header terbaca: {}",
                 mm_h.join("/"),
                 f.name,
-                header.join(",")
+                it.header.join(",")
             ));
         }
-        let g = |r: &BTreeMap<String, String>, c: &Option<usize>| -> String {
-            match c {
-                Some(i) => r.get(&header[*i]).cloned().unwrap_or_default(),
-                None => String::new(),
-            }
-        };
-        for r in &rows {
-            let gud = g(r, &h_gudang);
+        for r in it {
+            let gud = nstr_kkso(&r, &h_gudang);
             if starts(&gud, "GUDANG") {
                 continue;
             }
-            let rtype = g(r, &c_r);
+            let rtype = nstr_kkso(&r, &c_r);
             if !starts(&s_trim(&rtype), "Y") {
                 continue;
             }
-            let toko = g(r, &c_t);
+            let toko = nstr_kkso(&r, &c_t);
             if !starts(&s_trim(&toko), "G034") {
                 continue;
             }
-            let prd = ch(&s_trim(&g(r, &c_p)), 10);
+            let prd = ch(&s_trim(&nstr_kkso(&r, &c_p)), 10);
             if prd.is_empty() {
                 continue;
             }
-            let qty = to_num(&g(r, &c_q));
-            let t1 = g(r, &c_tg);
+            let qty = to_num(&nstr_kkso(&r, &c_q));
+            let t1 = nstr_kkso(&r, &c_tg);
             let t1n = s_trim(&t1).replace('/', "");
             let t1ymd = if t1n.len() == 8 {
                 format!("{}{}{}", &t1n[4..8], &t1n[0..2], &t1n[2..4])
@@ -523,23 +557,24 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
 
     /* ---- TAHAP 3a: SO dari LPP ---- */
     ctx.step("TAHAP 3a: SO dari LPP.CSV");
-    let (lpp_h, lpp_rows) = csv_dict_kkso(&inp.lpp);
-    let c_lpp = find_col_kkso(&lpp_h, &["PLU", "PRDCD"]);
-    let c_lpp_d = find_col_kkso(&lpp_h, &["DESC2"]);
-    let c_lpp_t = find_col_kkso(&lpp_h, &["PTAG"]);
-    let c_lpp_q = find_col_kkso(&lpp_h, &["QTY_LPP", "LPP"]);
-    let c_lpp_p = find_col_kkso(&lpp_h, &["QTY_PLANO", "PLANO"]);
-    let c_lpp_pp = find_col_kkso(&lpp_h, &["PUTPICK"]);
-    let c_lpp_s = find_col_kkso(&lpp_h, &["SELISIH"]);
+    // v3.6 (Fase 2 batch-3): STREAMING (lihat read_masterdc).
+    let it_lpp = KksoDictIter::new(&inp.lpp);
+    let c_lpp = it_lpp.find_col(&["PLU", "PRDCD"]);
+    let c_lpp_d = it_lpp.find_col(&["DESC2"]);
+    let c_lpp_t = it_lpp.find_col(&["PTAG"]);
+    let c_lpp_q = it_lpp.find_col(&["QTY_LPP", "LPP"]);
+    let c_lpp_p = it_lpp.find_col(&["QTY_PLANO", "PLANO"]);
+    let c_lpp_pp = it_lpp.find_col(&["PUTPICK"]);
+    let c_lpp_s = it_lpp.find_col(&["SELISIH"]);
     if c_lpp.is_none() {
         return Err(format!(
             "LPP.CSV: kolom PLU tidak ditemukan. Header: {}",
-            lpp_h.join(",")
+            it_lpp.header.join(",")
         ));
     }
     ctx.warn_cols(
         "LPP.CSV",
-        &lpp_h,
+        &it_lpp.header,
         &[
             ("QTY_LPP/LPP", c_lpp_q),
             ("QTY_PLANO/PLANO", c_lpp_p),
@@ -556,26 +591,20 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
         putpick: f64,
         selisih: f64,
     }
-    let lg = |r: &BTreeMap<String, String>, c: &Option<usize>| -> String {
-        match c {
-            Some(i) => r.get(&lpp_h[*i]).cloned().unwrap_or_default(),
-            None => String::new(),
-        }
-    };
     let mut so: Vec<SoRow> = Vec::new();
-    for r in &lpp_rows {
-        let prd2 = s_trim(&lg(r, &c_lpp));
+    for r in it_lpp {
+        let prd2 = s_trim(&nstr_kkso(&r, &c_lpp));
         if prd2.is_empty() || prd2 == "PLU" {
             continue;
         }
         so.push(SoRow {
             prdcd: ch(&prd2, 8),
-            desc2: ch(&s_trim(&lg(r, &c_lpp_d)), 32),
-            ptag: ch(&s_trim(&lg(r, &c_lpp_t)), 2),
-            lpp: r0(to_num(&lg(r, &c_lpp_q))),
-            plano: r0(to_num(&lg(r, &c_lpp_p))),
-            putpick: r0(to_num(&lg(r, &c_lpp_pp))),
-            selisih: r0(to_num(&lg(r, &c_lpp_s))),
+            desc2: ch(&s_trim(&nstr_kkso(&r, &c_lpp_d)), 32),
+            ptag: ch(&s_trim(&nstr_kkso(&r, &c_lpp_t)), 2),
+            lpp: r0(to_num(&nstr_kkso(&r, &c_lpp_q))),
+            plano: r0(to_num(&nstr_kkso(&r, &c_lpp_p))),
+            putpick: r0(to_num(&nstr_kkso(&r, &c_lpp_pp))),
+            selisih: r0(to_num(&nstr_kkso(&r, &c_lpp_s))),
         });
     }
     stats.insert("soRows".into(), json!(so.len()));
@@ -585,23 +614,24 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
 
     /* ---- TAHAP 3b: DISPLAY dari DISP ---- */
     ctx.step("TAHAP 3b: DISPLAY dari DISP.CSV (lokasi rak)");
-    let (disp_h, disp_rows) = csv_dict_kkso(&inp.disp);
-    let c_dl = find_col_kkso(&disp_h, &["LINE"]);
-    let c_dr = find_col_kkso(&disp_h, &["RAK"]);
-    let c_ds = find_col_kkso(&disp_h, &["SHELF"]);
-    let c_dc = find_col_kkso(&disp_h, &["CELL"]);
-    let c_dsc = find_col_kkso(&disp_h, &["SUBCELL"]);
-    let c_dp = find_col_kkso(&disp_h, &["PLU", "PRDCD"]);
-    let c_dq = find_col_kkso(&disp_h, &["QTY"]);
+    // v3.6 (Fase 2 batch-3): STREAMING (lihat read_masterdc).
+    let it_disp = KksoDictIter::new(&inp.disp);
+    let c_dl = it_disp.find_col(&["LINE"]);
+    let c_dr = it_disp.find_col(&["RAK"]);
+    let c_ds = it_disp.find_col(&["SHELF"]);
+    let c_dc = it_disp.find_col(&["CELL"]);
+    let c_dsc = it_disp.find_col(&["SUBCELL"]);
+    let c_dp = it_disp.find_col(&["PLU", "PRDCD"]);
+    let c_dq = it_disp.find_col(&["QTY"]);
     if c_dp.is_none() || c_dq.is_none() {
         return Err(format!(
             "DISP.CSV: kolom PLU/QTY tidak ditemukan. Header: {}",
-            disp_h.join(",")
+            it_disp.header.join(",")
         ));
     }
     ctx.warn_cols(
         "DISP.CSV",
-        &disp_h,
+        &it_disp.header,
         &[
             ("LINE", c_dl),
             ("RAK", c_dr),
@@ -615,30 +645,24 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
         lokasi: String,
         qty: f64,
     }
-    let dg = |r: &BTreeMap<String, String>, c: &Option<usize>| -> String {
-        match c {
-            Some(i) => r.get(&disp_h[*i]).cloned().unwrap_or_default(),
-            None => String::new(),
-        }
-    };
     let mut display: Vec<DispRow> = Vec::new();
-    for r in &disp_rows {
-        let prd3 = s_trim(&dg(r, &c_dp));
+    for r in it_disp {
+        let prd3 = s_trim(&nstr_kkso(&r, &c_dp));
         if prd3.is_empty() || prd3 == "PLU" {
             continue;
         }
         let lok = format!(
             "{}.{}.{}.{}.{}",
-            ch(&s_trim(&dg(r, &c_dl)), 2),
-            ch(&s_trim(&dg(r, &c_dr)), 2),
-            ch(&s_trim(&dg(r, &c_ds)), 2),
-            ch(&s_trim(&dg(r, &c_dc)), 3),
-            ch(&s_trim(&dg(r, &c_dsc)), 2)
+            ch(&s_trim(&nstr_kkso(&r, &c_dl)), 2),
+            ch(&s_trim(&nstr_kkso(&r, &c_dr)), 2),
+            ch(&s_trim(&nstr_kkso(&r, &c_ds)), 2),
+            ch(&s_trim(&nstr_kkso(&r, &c_dc)), 3),
+            ch(&s_trim(&nstr_kkso(&r, &c_dsc)), 2)
         );
         display.push(DispRow {
             prdcd: ch(&prd3, 8),
             lokasi: ch(&lok, 15),
-            qty: r0(to_num(&dg(r, &c_dq))),
+            qty: r0(to_num(&nstr_kkso(&r, &c_dq))),
         });
     }
     stats.insert("displayRows".into(), json!(display.len()));
@@ -746,20 +770,15 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
     ctx.step("TAHAP 10: LINEVIRTUAL & RESUME_VIR (VIRTUAL.CSV)");
     let mut reports: Vec<(String, KksoReport)> = Vec::new();
     if let Some(text) = &inp.virtualz {
-        let (hv, rows) = csv_dict_kkso(text);
-        let mut c_vl = find_col_kkso(&hv, &["LOKASI"]);
+        // v3.6 (Fase 2 batch-3): STREAMING (lihat read_masterdc).
+        let it = KksoDictIter::new(text);
+        let mut c_vl = it.find_col(&["LOKASI"]);
         if c_vl.is_none() {
             c_vl = Some(0);
         }
         let mut v_set: BTreeSet<String> = BTreeSet::new();
-        for r in &rows {
-            let vl = ch(
-                &s_trim(&match c_vl {
-                    Some(i) => r.get(&hv[i]).cloned().unwrap_or_default(),
-                    None => String::new(),
-                }),
-                15,
-            );
+        for r in it {
+            let vl = ch(&s_trim(&nstr_kkso(&r, &c_vl)), 15);
             if !vl.is_empty() && !starts(&vl, "TABLOK") {
                 v_set.insert(vl);
             }
@@ -954,6 +973,14 @@ mod tests {
                         canon_json(&got),
                         canon_json(want),
                         "skenario {}: hasil mesin beda dari golden",
+                        name
+                    );
+                    // v3.6 (Fase 2 batch-3): serialisasi LANGSUNG dari struct
+                    // harus setara pohon to_value (Value bebas urutan kunci).
+                    let langsung = serde_json::to_value(&out).unwrap_or(Value::Null);
+                    assert_eq!(
+                        langsung, got,
+                        "skenario {}: serialisasi struct != to_value",
                         name
                     );
                     let golden_log: Vec<String> = sc["log"]

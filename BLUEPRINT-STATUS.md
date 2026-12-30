@@ -136,9 +136,9 @@ lokal vs runner CI akan beda; catat lingkungan saat membandingkan):
 | Fitur | Baris data | Waktu proses (ms) | Peak RSS VmHWM (KB) | Hasil (byte) |
 |---|---|---|---|---|
 | line00 | 30.000 | 365,5 | 142.016 | 4.346.509 |
-| kkso | 30.000 | 701,5 | 216.016 | 8.881.861 |
+| kkso | 30.000 | **260,0 (v3.6)** | **49.217 (v3.6)** | 8.881.861 |
 | dpddup | 30.000 | **366,4 (v3.5)** | **48.424 (v3.5)** | 7.909.667 |
-| expdate | 30.000 | 700,4 | 219.712 | 4.836.758 |
+| expdate | 30.000 | **588,7 (v3.6)** | **185.879 (v3.6)** | 4.836.758 |
 | perubahan | 30.000 | 650,2 | 32.844 | 30.006* |
 | itb | 10.000 | **191,3 (v3.4)** | **36.690 (v3.4)** | 1.095.913 |
 
@@ -166,6 +166,27 @@ pohon tidak pernah dibangun; isi JSON setara (dijaga uji kesetaraan
 baru + golden-vector). Pola sama kemungkinan besar berlaku pada
 kkso (216 MB) & expdate (220 MB) — kandidat batch berikutnya.
 
+Angka `kkso` versi v3.2–v3.5: ~701–713 ms / ~216.016 KB — sesudah
+v3.6 (Fase 2 batch-3): **260,0 ms / 49.217 KB / 8.881.861 byte** —
+hampir 3x lebih cepat, puncak RSS turun ±77%, isi keluaran IDENTIK.
+Perubahan: (a) semua file masukan dibaca STREAMING (KksoDictIter —
+peta BTreeMap per baris tidak pernah dibangun; semantik kolom/sel
+identik, duplikat kolom tetap nilai-terakhir), (b) serialisasi
+LANGSUNG dari struct (reports sebagai objek; So2Row derive
+UPPERCASE), (c) pohon JSON permintaan di-DROP sebelum mesin jalan.
+
+Angka `expdate` versi v3.2–v3.5: ~677–723 ms / ~219.712 KB —
+sesudah v3.6: **588,7 ms / 185.879 KB / 4.836.758 byte** — waktu
+turun ±13%, RSS turun ±16% (−34 MB terutama dari drop pohon
+permintaan; terukur eksperimen: 223 MB -> 186 MB), isi keluaran
+IDENTIK. Perubahan: sel laporan jadi teks final (semua sel memang
+selalu keluar sebagai JSON string di versi lawas — pembulatan/
+fmt sudah diterapkan), serialisasi langsung, drop pohon permintaan.
+SISA puncak 186 MB adalah ukuran data itu sendiri (30 ribu baris
+stok × 24 kolom + salinan FIFO + 8 laporan) — bukan pemborosan
+format; penggalian lebih dalam (streaming parse_csv_exp) imbal
+hasilnya mengecil — dicatat sebagai kandidat bila mau.
+
 Pengamatan awal untuk Fase 2 (Performance):
 - ~~ITB jauh paling berat: ~2 detik & 554 MB peak untuk 10 ribu
   produk~~ — SELESAI di v3.4 (Fase 2 batch-1): baca TRNH/MASTERDC/
@@ -173,9 +194,13 @@ Pengamatan awal untuk Fase 2 (Performance):
 - ~~dpddup paling besar RAM-nya (274 MB)~~ — SELESAI di v3.5
   (Fase 2 batch-2): streaming input + serialisasi langsung; akar
   masalah pohon Value di balasan API (lihat catatan dpddup di atas).
-- Mesin CSV lain (kkso 216 MB, expdate 220 MB, line00 142 MB
-  @30 ribu) — pola pohon-Value sama diduga dominan; satu per satu
-  per batch berikutnya.
+- ~~kkso & expdate (216/220 MB — pola pohon-Value sama)~~ —
+  SELESAI di v3.6 (Fase 2 batch-3): kkso streaming+serialisasi
+  langsung (49 MB); expdate sel-teks+serialisasi langsung+drop
+  pohon (186 MB, sisa = ukuran data hasil itu sendiri).
+- Yang tersisa di tabel 1e tanpa angka baru: line00 (142 MB /
+  365 ms) & perubahan (33 MB) — line00 satu-satunya >100 MB;
+  kandidat Fase 2 lanjutan bila mau digenjot lagi.
 - Bila menambah baris dataset/parameter benchmark, angka acuan tabel
   ini WAJIB dicatat ulang (definisi benchmark berubah).
 
@@ -187,7 +212,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 |---|---|---|---|
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback | COMPLETED (T1–T7, T11); sisa PLANNED (T12 delegasi login frontend) | v2.98–v3.01, v3.3 |
-| 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4) & batch-2 DPD DOUBLE (v3.5) SELESAI; sisa: kkso / expdate / line00 (pola pohon-Value di jalur balasan API) / konkurensi / cache / UI | v3.4, v3.5 |
+| 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD DOUBLE (v3.5), batch-3 KKSO+EXPDATE (v3.6) SELESAI; sisa: line00 / konkurensi / cache / UI | v3.4–v3.6 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
 | 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | PLANNED (T8, T10) | — |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
@@ -222,12 +247,19 @@ TRNH-DBF di itb_flow) wajib hijau sebelum rilis tiap batch.
    langsung tanpa pohon Value; akar masalah = pohon serde_json::Value
    234 MB di jalur balasan API (lihat 1e) — temuan yang memandu batch
    kkso/expdate berikutnya.
-8. Fase 2 lanjutan (bertahap, satu batch per rilis): kkso & expdate
-   (pola pohon-Value sama di jalur balasan; kkso juga masih membangun
-   BTreeMap per baris via csv_dict_kkso) ATAU T12 (delegasi login
-   frontend, sisa Fase 1) — urutan menunggu prioritas pemilik.
+8. ~~Fase 2 lanjutan: kkso & expdate (pola pohon-Value sama; kkso
+   membangun BTreeMap per baris via csv_dict_kkso)~~ — SELESAI di
+   v3.6 (Fase 2 batch-3): kkso streaming+serialisasi langsung (216 MB ->
+   49 MB); expdate sel-teks+drop pohon permintaan (220 MB -> 186 MB);
+   KksoDictIter streaming bersama + drop pohon JSON permintaan di
+   KEEMPAT handler fitur (kkso/expdate/dpddup/itb) — pola produksi
+   kini tercermin di benchmark.
+9. Fase 2 lanjutan (bertahap, satu batch per rilis): line00 (142 MB —
+   tersisa satu-satunya >100 MB) ATAU T12 (delegasi login frontend,
+   sisa Fase 1) — urutan menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.6 — Fase 2 batch-3: optimalisasi KKSO & EXPDATE (lihat 1e).
 - v3.5 — Fase 2 batch-2: optimalisasi DPD DOUBLE (lihat 1e).
 - v3.4 — Fase 2 batch-1: optimalisasi ITB (lihat 1e).
 - v3.3 — Fase 1 T11: gerbang sesi rollback + jalur darurat CLI.

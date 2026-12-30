@@ -8,7 +8,7 @@
 // Semua pembulatan/dirancang mengikuti SEMANTIK JS, bukan konvensi Rust.
 
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// v2.91 — normalisasi DURASI RUNTIME di satu baris log: run digit
 /// (dengan titik desimal) yang LANGSUNG diikuti " detik" atau "s)"
@@ -554,6 +554,11 @@ pub fn norm_col(h: &str) -> String {
 }
 
 /// KKSO csvDict -> (header ternormalisasi, baris objek).
+///
+/// v3.6 (Fase 2 batch-3): implementasi lawas (BTreeMap per baris)
+/// dipertahankan untuk pemanggil non-panas; mesin KKSO/EXPDATE kini
+/// memakai `KksoDictIter` STREAMING (lihat bawah) — semantik sel & kolom
+/// identik, tanpa peta per baris.
 pub fn csv_dict_kkso(text: &str) -> (Vec<String>, Vec<BTreeMap<String, String>>) {
     let rows = parse_csv_rows_kkso(text);
     if rows.is_empty() {
@@ -583,6 +588,161 @@ pub fn find_col_kkso(header: &[String], names: &[&str]) -> Option<usize> {
         }
     }
     None
+}
+
+// ================= streaming KKSO (v3.6 — Fase 2 batch-3) =================
+//
+// `csv_dict_kkso` mematerialisasi SATU BTreeMap per baris untuk setiap file
+// (MSTXHG x2, LPP, DISP, MASTERDC, VIRTUAL...) — untuk 30 ribu baris itu
+// jutaan simpul pohon merah-hitam dialokasi sekaligus bersama matriks
+// antara `parse_csv_rows_kkso`. `KksoDictIter` memancarkan baris SATU PER
+// SATU: pemanggil membangun struktur hasilnya langsung dari baris yang
+// lewat, peta per baris tidak pernah dibangun.
+//
+// Semantik PERSIS (dijaga uji unit test_kkso_iter + golden fixtures):
+// - parser baris = parse_csv_rows_kkso (BOM dibuang, delimiter dideteksi
+//   dari baris pertama, kutip SELALU membuka mode kutip, `""` dalam kutip
+//   jadi satu kutip, `\r` di ujung field terakhir sebelum `\n` dibuang);
+// - baris benar-benar kosong TIDAK dihasilkan (`r.len() > 1 || r[0] trim
+//   != ""`) — berlaku juga bagi baris header;
+// - header = baris pertama ternormalisasi norm_col; tanpa baris -> header
+//   kosong;
+// - find_col(kandidat berurutan, nama uppercase TANPA trim) — nama
+//   duplikat menunjuk kemunculan TERAKHIR (nilai yang sama dengan pencarian
+//   nama BTreeMap lawas yang menimpa nilai terakhir); kolom tak ada /
+//   baris pendek -> "" lewat `nstr_kkso`.
+
+/// Iterator baris mentah dengan semantik parse_csv_rows_kkso.
+pub struct KksoRowIter<'a> {
+    ch: std::iter::Peekable<std::str::Chars<'a>>,
+    delim: char,
+}
+
+impl<'a> KksoRowIter<'a> {
+    pub fn new(text: &'a str) -> Self {
+        let text = strip_bom(text);
+        let first = match text.find('\n') {
+            Some(p) => &text[..p],
+            None => text,
+        };
+        KksoRowIter {
+            ch: text.chars().peekable(),
+            delim: detect_delim_kkso(first),
+        }
+    }
+}
+
+impl<'a> Iterator for KksoRowIter<'a> {
+    type Item = Vec<String>;
+
+    fn next(&mut self) -> Option<Vec<String>> {
+        loop {
+            let mut row: Vec<String> = Vec::new();
+            let mut field = String::new();
+            let mut in_q = false;
+            let mut via_newline = false;
+            while let Some(c) = self.ch.next() {
+                if in_q {
+                    if c == '"' {
+                        if self.ch.peek() == Some(&'"') {
+                            field.push('"'); // "" -> satu kutip
+                            let _ = self.ch.next();
+                        } else {
+                            in_q = false;
+                        }
+                    } else {
+                        field.push(c);
+                    }
+                    continue;
+                }
+                if c == '"' {
+                    in_q = true; // kutip SELALU membuka (persis parser lawas)
+                    continue;
+                }
+                if c == self.delim {
+                    row.push(std::mem::take(&mut field));
+                    continue;
+                }
+                if c == '\n' {
+                    if field.ends_with('\r') {
+                        field.pop(); // \r di ujung field terakhir dibuang
+                    }
+                    row.push(std::mem::take(&mut field));
+                    via_newline = true;
+                    break;
+                }
+                field.push(c);
+            }
+            if !via_newline {
+                // akhir teks: baris terakhir tanpa newline hanya bila ada
+                // isinya (idem `!field.is_empty() || !row.is_empty()` lawas).
+                if field.is_empty() && row.is_empty() {
+                    return None;
+                }
+                if field.ends_with('\r') {
+                    field.pop();
+                }
+                row.push(field);
+            }
+            // saring baris benar-benar kosong — persis filter akhir lawas
+            // (`r.len() > 1 || js_trim(r[0]) != ""`), berlaku juga bagi
+            // baris header.
+            if row.len() > 1 || js_trim(row.first().unwrap_or(&"".to_string())) != "" {
+                return Some(row);
+            }
+            // baris kosong: lanjut membaca baris berikutnya
+        }
+    }
+}
+
+/// DictReader streaming KKSO: header norm_col + pencari kolom nama->indeks.
+pub struct KksoDictIter<'a> {
+    rows: KksoRowIter<'a>,
+    /// header ternormalisasi (norm_col) — juga untuk pesan galat/warn.
+    pub header: Vec<String>,
+    hidx: HashMap<String, usize>,
+}
+
+impl<'a> KksoDictIter<'a> {
+    pub fn new(text: &'a str) -> Self {
+        let mut rows = KksoRowIter::new(text);
+        let header: Vec<String> = rows
+            .next()
+            .map(|h| h.iter().map(|x| norm_col(x)).collect())
+            .unwrap_or_default();
+        let mut hidx = HashMap::with_capacity(header.len());
+        for (i, h) in header.iter().enumerate() {
+            hidx.insert(h.clone(), i); // duplikat: TERAKHIR menang (nilai BTreeMap lawas)
+        }
+        KksoDictIter { rows, header, hidx }
+    }
+
+    /// Semantik find_col_kkso (kandidat berurutan; nama duplikat ->
+    /// indeks TERAKHIR — nilai sama dengan pencarian-nama lawas).
+    pub fn find_col(&self, names: &[&str]) -> Option<usize> {
+        for nm in names {
+            if let Some(i) = self.hidx.get(&nm.to_uppercase()) {
+                return Some(*i);
+            }
+        }
+        None
+    }
+}
+
+impl<'a> Iterator for KksoDictIter<'a> {
+    type Item = Vec<String>;
+
+    fn next(&mut self) -> Option<Vec<String>> {
+        self.rows.next()
+    }
+}
+
+/// Sel KKSO berindeks: kolom tak ada / baris pendek -> "".
+pub fn nstr_kkso(row: &[String], c: &Option<usize>) -> String {
+    match c {
+        Some(i) => row.get(*i).cloned().unwrap_or_default(),
+        None => String::new(),
+    }
 }
 
 /// DPD findCol: trim+uppercase header dibanding nama apa adanya.

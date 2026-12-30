@@ -1529,8 +1529,26 @@ fn api_kkso_process(_state: &AppState, body: &[u8]) -> Reply {
         Ok(i) => i,
         Err(m) => return err_reply(&ApiError::bad_request(m)),
     };
+    // v3.6 (Fase 2 batch-3): pohon JSON permintaan di-DROP sebelum mesin
+    // jalan — teks file sudah tersalin ke input bertipe; tanpa ini pohon
+    // (berisi seluruh isi file) hidup BERSAMA salinannya selama proses.
+    drop(v);
     match crate::kkso::kkso_run(&inp) {
-        Ok(out) => Reply::ok_json(json!({ "log": out.log, "result": out.to_value() })),
+        Ok(out) => {
+            // v3.6 (Fase 2 batch-3): serialisasi LANGSUNG dari struct —
+            // pohon Value tidak dibangun (pola v3.5 DPD DOUBLE).
+            let mut b = String::from("{\"log\":");
+            b.push_str(&serde_json::to_string(&out.log).unwrap_or_else(|_| "[]".into()));
+            b.push_str(",\"result\":");
+            b.push_str(&out.to_json());
+            b.push('}');
+            Reply::Raw {
+                status: 200,
+                data: b.into_bytes(),
+                content_type: "application/json".to_string(),
+                headers: Vec::new(),
+            }
+        }
         Err(e) => Reply::Json(
             400,
             json!({ "error": e.message, "code": "KksoError", "log": e.log }),
@@ -1553,6 +1571,9 @@ fn api_dpddup_process(_state: &AppState, body: &[u8]) -> Reply {
         Ok(t) => t,
         Err(m) => return err_reply(&ApiError::bad_request(m)),
     };
+    // v3.6 (Fase 2 batch-3): pohon JSON permintaan di-DROP sebelum mesin
+    // jalan — teks file sudah tersalin ke `text`.
+    drop(v);
     match crate::dpddup::dd_process(&text, &name) {
         Ok(out) => {
             // v3.5 (Fase 2 batch-2): serialisasi LANGSUNG dari struct —
@@ -1588,8 +1609,25 @@ fn api_expdate_process(_state: &AppState, body: &[u8]) -> Reply {
         Ok(i) => i,
         Err(m) => return err_reply(&ApiError::bad_request(m)),
     };
+    // v3.6 (Fase 2 batch-3): pohon JSON permintaan di-DROP sebelum mesin
+    // jalan (terukur −37 MB peak @30 ribu baris pada mesin uji).
+    drop(v);
     match crate::expdate::exp_run(&inp) {
-        Ok(out) => Reply::ok_json(json!({ "log": out.log, "result": out.to_value() })),
+        Ok(out) => {
+            // v3.6 (Fase 2 batch-3): serialisasi LANGSUNG dari struct —
+            // pohon Value tidak dibangun (pola v3.5 DPD DOUBLE).
+            let mut b = String::from("{\"log\":");
+            b.push_str(&serde_json::to_string(&out.log).unwrap_or_else(|_| "[]".into()));
+            b.push_str(",\"result\":");
+            b.push_str(&out.to_json());
+            b.push('}');
+            Reply::Raw {
+                status: 200,
+                data: b.into_bytes(),
+                content_type: "application/json".to_string(),
+                headers: Vec::new(),
+            }
+        }
         Err(e) => Reply::Json(
             400,
             json!({ "error": e.message, "code": "ExpdateError", "log": e.log }),
@@ -1618,6 +1656,9 @@ fn api_itb_process(_state: &AppState, body: &[u8]) -> Reply {
         Ok(i) => i,
         Err(m) => return err_reply(&ApiError::bad_request(m)),
     };
+    // v3.6 (Fase 2 batch-3): pohon JSON permintaan di-DROP sebelum mesin
+    // jalan — isi TRNH/MASTERDC sudah tersalin ke TabSrc input.
+    drop(v);
     match crate::itb::itb_run(&inp) {
         Ok(out) => Reply::ok_json(json!({ "log": out.log, "result": out.to_value() })),
         Err(e) => Reply::Json(

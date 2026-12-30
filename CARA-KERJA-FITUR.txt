@@ -225,6 +225,17 @@ QUIT pada program asli). Hasil: LINEVIRTUAL.csv dan
 RESUME_VIR.csv, tersimpan ke FOLDER DATA\laporan\ (LINEVIRTUAL
 juga ke FOLDER DATA\cetak\).
 
+v3.6 (PERFORMA): semua file masukan (MSTXHG, LPP, DISP,
+MASTERDC, STOR, VIRTUAL) dibaca STREAMING satu baris satu
+kali - tidak lagi dibangun peta per barisnya; hasil
+diserialisasi LANGSUNG ke JSON tanpa pohon perantara; pohon
+permintaan dibebaskan sebelum mesin berjalan. Pengukuran
+dataset uji tetap 30 ribu baris (tabel 1e BLUEPRINT-STATUS):
+waktu ~0,71 dtk -> ~0,26 dtk (hampir 3x lebih cepat) dan
+puncak memori 216 MB -> 49 MB (turun ±77%). HASIL TIDAK
+BERUBAH: isi JSON persis sama (uji golden-vector + uji
+kesetaraan serialisasi baru).
+
 12. EXPDATE - UMUR EXP STORAGE & DISPLAY (port expdate.prg)
 -----------------------------------------------------------
 Input: LPP.csv (SO), DISP.csv (display), STORAGE.csv (qty
@@ -239,6 +250,16 @@ FOKUS_TDKFIFO.csv. Laporan cetak EXPDISPLAY.csv &
 EXPSTORAGE.csv otomatis JUGA disalin ke folder sendiri
 FOLDER DATA\cetak\ (v2.3). Ada panel BANDING DENGAN HASIL FOXPRO
 (pilih HASIL\*.DBF) dan preview laporan.
+
+v3.6 (PERFORMA): hasil laporan diserialisasi LANGSUNG ke
+JSON (baris disimpan sebagai teks final, bukan pohon data
+per sel) dan pohon permintaan dibebaskan sebelum mesin
+berjalan. Pengukuran dataset uji tetap 30 ribu baris (tabel
+1e BLUEPRINT-STATUS): waktu ~0,68 dtk -> ~0,59 dtk dan
+puncak memori 220 MB -> 186 MB. Sisa puncak memori mesin ini
+adalah ukuran data hasil itu sendiri (baris stok lengkap +
+salinan FIFO + 8 laporan) - bukan pemborosan format. HASIL
+TIDAK BERUBAH: isi JSON persis sama (uji golden-vector).
 
 13. ITEM TIDAK BERGERAK - DETEKSI STOK STAGNAN
 ----------------------------------------------

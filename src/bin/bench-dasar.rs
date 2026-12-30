@@ -411,21 +411,28 @@ fn jalankan_fitur(nama: &str, n: usize) -> Result<(usize, f64, u64), String> {
             hasil = out.files.iter().map(|f| f.name.len() as u64 + f.data.len() as u64).sum();
         }
         "kkso" => {
-            let inp = json!({
-                "tanggal": "13/11/2025",
-                "mstx": [
-                    { "name": "MSTXHG11A.CSV", "text": mstx_csv(n), "lastModified": null },
-                    { "name": "MSTXHG11B.CSV", "text": mstx_csv(n / 2), "lastModified": null },
-                ],
-                "lpp": lpp_csv(n),
-                "disp": disp_kkso_csv(n),
-                "masterdc": { "kind": "csv", "text": masterdc_kkso_csv(n) },
-                "stor": { "kind": "csv", "text": "PRDCD,QTY\n00000001,10\n00000002,5\n" },
-                "virtual": "LOKASI\n11.2.1.1.01\nTABLOK\n11.3.1.1.01\n"
-            });
-            let parsed = bli::kkso::input_from_value(&inp, "20251124").map_err(|m| m)?;
+            // v3.6 (Fase 2): cermin jalur produksi — pohon JSON permintaan
+            // di-DROP sebelum mesin jalan (idem api_kkso_process).
+            let parsed = {
+                let inp = json!({
+                    "tanggal": "13/11/2025",
+                    "mstx": [
+                        { "name": "MSTXHG11A.CSV", "text": mstx_csv(n), "lastModified": null },
+                        { "name": "MSTXHG11B.CSV", "text": mstx_csv(n / 2), "lastModified": null },
+                    ],
+                    "lpp": lpp_csv(n),
+                    "disp": disp_kkso_csv(n),
+                    "masterdc": { "kind": "csv", "text": masterdc_kkso_csv(n) },
+                    "stor": { "kind": "csv", "text": "PRDCD,QTY\n00000001,10\n00000002,5\n" },
+                    "virtual": "LOKASI\n11.2.1.1.01\nTABLOK\n11.3.1.1.01\n"
+                });
+                let p = bli::kkso::input_from_value(&inp, "20251124").map_err(|m| m)?;
+                drop(inp);
+                p
+            };
             let out = bli::kkso::kkso_run(&parsed).map_err(|e| e.message)?;
-            hasil = serde_json::to_string(&out.to_value()).unwrap_or_default().len() as u64;
+            // v3.6 (Fase 2): jalur produksi — serialisasi langsung tanpa pohon Value
+            hasil = out.to_json().len() as u64;
         }
         "dpddup" => {
             let out = bli::dpddup::dd_process(&dd_csv(n), "ListingPlanogram_131125.csv")?;
@@ -447,9 +454,16 @@ fn jalankan_fitur(nama: &str, n: usize) -> Result<(usize, f64, u64), String> {
                 "rm": daftar_plu_berjarak(n, 10),
                 "fokus": daftar_plu_berjarak(n, 25),
             });
-            let parsed = bli::expdate::input_from_value(&inp).map_err(|m| m)?;
+            // v3.6 (Fase 2): cermin jalur produksi — pohon JSON permintaan
+            // di-DROP sebelum mesin jalan (idem api_expdate_process).
+            let parsed = {
+                let p = bli::expdate::input_from_value(&inp).map_err(|m| m)?;
+                drop(inp);
+                p
+            };
             let out = bli::expdate::exp_run(&parsed).map_err(|e| e.message)?;
-            hasil = serde_json::to_string(&out.to_value()).unwrap_or_default().len() as u64;
+            // v3.6 (Fase 2): jalur produksi — serialisasi langsung tanpa pohon Value
+            hasil = out.to_json().len() as u64;
         }
         "perubahan" => {
             // folder main/output/<bulan>/prdDD.csv tetap (mode AUTO,
