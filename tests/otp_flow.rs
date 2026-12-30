@@ -46,6 +46,26 @@ fn buat_zip(path: &Path, entri: &[(&str, Vec<u8>)]) {
     w.finish().unwrap();
 }
 
+/// Versi uji DINAMIS (v3.11): turunkan dari versi aktif server lewat
+/// /api/versions — paket uji dibuat SEBAGAI vNext(=aktif+1, +2, ...) jadi
+/// uji ini tidak lagi putus tiap rilis (dulu konstanta v3.10/3.11/3.12/3.13
+/// yang harus digeser manual setiap kali versi aplikasi naik).
+fn versi_aktif(srv: &Server) -> String {
+    let r = srv.jpost("versions", "{}");
+    let j = r.json();
+    j["current"].as_str().unwrap_or("v3.9").to_string()
+}
+
+fn vnext(aktif: &str, n: u32) -> String {
+    let num: u64 = aktif
+        .trim_start_matches('v')
+        .split('.')
+        .next()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(3);
+    format!("v{}.{}", num + n as u64, aktif.trim_start_matches('v').split('.').nth(1).unwrap_or("0"))
+}
+
 #[test]
 fn uji_otp_persetujuan_pembaruan() {
     let mut pf = PassFail::new();
@@ -54,6 +74,13 @@ fn uji_otp_persetujuan_pembaruan() {
         &[("BLI_OTP_TEST_CODE", "424242"), ("BLI_OTP_TEST_INTERVAL_MS", "0")],
     );
     let appdir = &srv.app_dir;
+    // v3.11: versi paket uji DIBENTUK dinamis dari versi aktif server —
+    // aktif=X, paket uji = X+1 (I), X+2 (J), X+3 (N), X+4 (O).
+    let va = versi_aktif(&srv);
+    let v_i = vnext(&va, 1);
+    let v_j = vnext(&va, 2);
+    let v_n = vnext(&va, 3);
+    let v_o = vnext(&va, 4);
     // v2.99 (blueprint T3): login backend SUNGGUHAN — gerbang peran kini
     // berdasar sesi server, bukan field "role" JSON yang bisa dipalsukan.
     let ses_adm = srv.sesi_admin();
@@ -160,29 +187,29 @@ fn uji_otp_persetujuan_pembaruan() {
     let upd = appdir.join("update");
     std::fs::create_dir_all(&upd).unwrap();
     buat_zip(
-        &srv.test_dir.join("paket-v3.10.zip"),
-        &[("paket-v3.10/index.html", html_v("v3.10"))],
+        &srv.test_dir.join("paket-uji-1.zip"),
+        &[("paket-uji-1/index.html", html_v(&v_i))],
     );
-    std::fs::copy(srv.test_dir.join("paket-v3.10.zip"), upd.join("paket-v3.10.zip")).unwrap();
+    std::fs::copy(srv.test_dir.join("paket-uji-1.zip"), upd.join("paket-uji-1.zip")).unwrap();
     let r = srv.jpost("update/apply", &srv.bs("{}", &ses_adm));
     let j = r.json();
     pf.cek(
-        j["status"] == json!("installed") && j["newVersion"] == json!("v3.10"),
-        "admin memasang pembaruan TANPA persetujuan (paket v3.10)",
+        j["status"] == json!("installed") && j["newVersion"] == json!(v_i.clone()),
+        "admin memasang pembaruan TANPA persetujuan (paket dinamis 1)",
         &format!("apply admin tanpa persetujuan: {}", r.text()),
     );
 
-    println!("== J. admin bisa memasang lagi tanpa persetujuan (paket v3.11) ==");
+    println!("== J. admin bisa memasang lagi tanpa persetujuan (paket dinamis 2) ==");
     buat_zip(
-        &srv.test_dir.join("paket-v3.11.zip"),
-        &[("paket-v3.11/index.html", html_v("v3.11"))],
+        &srv.test_dir.join("paket-uji-2.zip"),
+        &[("paket-uji-2/index.html", html_v(&v_j))],
     );
-    std::fs::copy(srv.test_dir.join("paket-v3.11.zip"), upd.join("paket-v3.11.zip")).unwrap();
+    std::fs::copy(srv.test_dir.join("paket-uji-2.zip"), upd.join("paket-uji-2.zip")).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
     let r = srv.jpost("update/apply", &srv.bs("{}", &ses_adm));
     let j = r.json();
     pf.cek(
-        j["status"] == json!("installed") && j["newVersion"] == json!("v3.11"),
+        j["status"] == json!("installed") && j["newVersion"] == json!(v_j.clone()),
         "admin bebas memasang berulang tanpa persetujuan",
         &format!("apply admin kedua: {}", r.text()),
     );
@@ -190,7 +217,10 @@ fn uji_otp_persetujuan_pembaruan() {
     println!("== K. permintaan operator (mode uji) => terbit + requestId, 300 detik ==");
     let r = srv.jpost(
         "otp/request",
-        r#"{"user":"budi (operator)","fromVersion":"v3.11","toVersion":"v3.12"}"#,
+        &format!(
+            r#"{{"user":"budi (operator)","fromVersion":"{}","toVersion":"{}"}}"#,
+            v_j, v_n
+        ),
     );
     let j = r.json();
     pf.cek(
@@ -218,10 +248,10 @@ fn uji_otp_persetujuan_pembaruan() {
 
     println!("== L. apply operator saat MASIH MENUNGGU tombol => 403 OtpPending ==");
     buat_zip(
-        &srv.test_dir.join("paket-v3.12.zip"),
-        &[("paket-v3.12/index.html", html_v("v3.12"))],
+        &srv.test_dir.join("paket-uji-3.zip"),
+        &[("paket-uji-3/index.html", html_v(&v_n))],
     );
-    std::fs::copy(srv.test_dir.join("paket-v3.12.zip"), upd.join("paket-v3.12.zip")).unwrap();
+    std::fs::copy(srv.test_dir.join("paket-uji-3.zip"), upd.join("paket-uji-3.zip")).unwrap();
     let r = srv.jpost("update/apply", &srv.bs("{}", &ses_op));
     pf.cek(
         r.status == 403 && r.ada("OtpPending"),
@@ -245,26 +275,26 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("status setelah approve: {}", r.text()),
     );
 
-    println!("== N. apply operator SETELAH approve + paket v3.12 => terpasang ==");
+    println!("== N. apply operator SETELAH approve + paket dinamis-3 => terpasang ==");
     let r = srv.jpost("update/apply", &srv.bs("{}", &ses_op));
     let j = r.json();
     pf.cek(
-        j["status"] == json!("installed") && j["newVersion"] == json!("v3.12"),
-        "operator memasang setelah tombol APPROVE (paket v3.12)",
+        j["status"] == json!("installed") && j["newVersion"] == json!(v_n.clone()),
+        "operator memasang setelah tombol APPROVE (paket dinamis 3)",
         &format!("pasang operator setelah approve: {}", r.text()),
     );
 
     println!("== O. persetujuan terpakai sekali — apply lagi => 403 OtpRequired ==");
     buat_zip(
-        &srv.test_dir.join("paket-v3.13.zip"),
-        &[("paket-v3.13/index.html", html_v("v3.13"))],
+        &srv.test_dir.join("paket-uji-4.zip"),
+        &[("paket-uji-4/index.html", html_v(&v_o))],
     );
-    std::fs::copy(srv.test_dir.join("paket-v3.13.zip"), upd.join("paket-v3.13.zip")).unwrap();
+    std::fs::copy(srv.test_dir.join("paket-uji-4.zip"), upd.join("paket-uji-4.zip")).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
     let r = srv.jpost("update/apply", &srv.bs("{}", &ses_op));
     pf.cek(
         r.status == 403 && r.ada("OtpRequired"),
-        "persetujuan otomatis hangus setelah terpakai (v3.13 tertunda)",
+        "persetujuan otomatis hangus setelah terpakai (paket ke-4 tertunda)",
         &format!("persetujuan terpakai masih lolos: {} {}", r.status, r.text()),
     );
 
@@ -410,7 +440,7 @@ fn uji_otp_persetujuan_pembaruan() {
     let r = srv.jpost("update/apply", "{}");
     pf.cek(
         r.status == 200 && r.json()["status"] == json!("installed"),
-        "apply kini bebas tanpa persetujuan (paket v3.13 tertunda terpasang)",
+        "apply kini bebas tanpa persetujuan (paket ke-4 tertunda terpasang)",
         &format!("apply setelah nonaktif: {} {}", r.status, r.text()),
     );
 

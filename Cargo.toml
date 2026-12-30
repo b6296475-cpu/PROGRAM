@@ -14,7 +14,7 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-version = "3.10.0"
+version = "3.11.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
@@ -22,6 +22,10 @@ authors = ["Bli"]
 [[bin]]
 name = "Bli"
 path = "src/main.rs"
+
+[[bin]]
+name = "tanda-manifest"
+path = "src/bin/tanda-manifest.rs"
 
 [dependencies]
 tiny_http = "0.12"
@@ -37,6 +41,7 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 # v2.99 (blueprint T3): verifikasi sandi di backend — sha256 rantai 3000
 # putaran PERSIS mesin frontend (lihat src/auth.rs).
 sha2 = "0.10"
+hmac = "0.12"
 # v3.01 (blueprint T6): hash sandi memory-hard Argon2id untuk rekaman
 # bayangan migrasi (src/auth.rs) — murni Rust, tanpa dependensi C,
 # aman untuk build Windows CI. Hanya fitur "alloc" (buffer blok RAM);

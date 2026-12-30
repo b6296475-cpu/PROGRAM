@@ -58,6 +58,22 @@ fn buat_zip(entri: &[(&str, Vec<u8>)]) -> Vec<u8> {
     w.finish().unwrap().into_inner()
 }
 
+/// v3.11 (T8): buat MANIFEST.json BERTANDA TANGAN SAH untuk paket zip
+/// versi v (zip harus persis byte yang sama dengan yang disajikan —
+/// SHA-256 isi dicocokkan aplikasi).
+fn manifest_sah(v: &str, zip: &[u8]) -> Vec<u8> {
+    let m = bli::manifest::Manifest {
+        versi: v.trim_start_matches('v').to_string(),
+        files: vec![bli::manifest::FileMan {
+            nama: "Bli-update.zip".into(),
+            sha: bli::manifest::sha256_hex(zip),
+        }],
+        commit: "tiruan".into(),
+    };
+    let tanda = bli::manifest::tandatangani(&m);
+    bli::manifest::BerkasManifest { manifest: m, tanda }.ke_json().into_bytes()
+}
+
 /// Konfigurasi jawaban server GitHub tiruan.
 struct Tiruan {
     /// isi dist/VERSION.txt di commit SHA
@@ -72,6 +88,14 @@ struct Tiruan {
     zip_404: bool,
     /// isi dist/Bli-update.zip pada jalur cadangan raw/HEAD
     zip_head: Vec<u8>,
+    /// v3.11 (T8): isi dist/MANIFEST.json di commit SHA (None = TIDAK
+    /// disajikan — paket pra-manifest, jalur kompatibilitas; Some(b) =
+    /// disajikan apa adanya, bisa bertanda sah atau PALSU untuk uji T8).
+    manifest: Option<Vec<u8>>,
+    /// isi dist/MANIFEST.json pada jalur cadangan raw/HEAD (None = tidak
+    /// disajikan; harus TIDAK sama dengan manifest SHA — menandatangani
+    /// zip_head yang berbeda).
+    manifest_head: Option<Vec<u8>>,
 }
 
 /// Jalankan server tiruan GitHub; kembalikan portnya. Thread hidup selama
@@ -125,6 +149,16 @@ fn jalankan_tiruan(cfg: Tiruan) -> u16 {
                 } else {
                     (200, cfg.zip_head.clone(), "application/zip")
                 }
+            } else if url == format!("/u/r/{}/dist/MANIFEST.json", SHA) {
+                match &cfg.manifest {
+                    Some(b) => (200, b.clone(), "application/json"),
+                    None => (404, b"404: Not Found".to_vec(), "text/plain"),
+                }
+            } else if url == "/u/r/HEAD/dist/MANIFEST.json" {
+                match &cfg.manifest_head {
+                    Some(b) => (200, b.clone(), "application/json"),
+                    None => (404, b"404: Not Found".to_vec(), "text/plain"),
+                }
             } else {
                 (404, b"404: Not Found".to_vec(), "text/plain")
             };
@@ -177,6 +211,8 @@ fn uji_unduh_sukses_dan_pasang() {
     let port = jalankan_tiruan(Tiruan {
         versi_txt: "9.9".into(),
         zip: zip_uji("v9.9"),
+        manifest_head: None,
+        manifest: Some(manifest_sah("v9.9", &zip_uji("v9.9"))),
         repo_404: false,
         repo_403: false,
         zip_404: false,
@@ -237,6 +273,8 @@ fn uji_unduh_tolak_zip_basi() {
     let port = jalankan_tiruan(Tiruan {
         versi_txt: "9.9".into(),
         zip: zip_uji("v1.96"),
+        manifest_head: None,
+        manifest: Some(manifest_sah("v1.96", &zip_uji("v1.96"))),
         repo_404: false,
         repo_403: false,
         zip_404: false,
@@ -272,7 +310,9 @@ fn uji_unduh_tolak_versi_tidak_naik() {
         let port = jalankan_tiruan(Tiruan {
             versi_txt: versi.trim_start_matches('v').to_string(),
             zip: zip_uji(versi),
-            repo_404: false,
+            manifest_head: None,
+        manifest: None,
+        repo_404: false,
             repo_403: false,
             zip_404: false,
             zip_head: Vec::new(),
@@ -290,6 +330,8 @@ fn uji_unduh_ganti_paket_lama_dan_bersihkan_sisa() {
     let port = jalankan_tiruan(Tiruan {
         versi_txt: "9.9".into(),
         zip: zip_uji("v9.9"),
+        manifest_head: None,
+        manifest: Some(manifest_sah("v9.9", &zip_uji("v9.9"))),
         repo_404: false,
         repo_403: false,
         zip_404: false,
@@ -343,6 +385,8 @@ fn uji_unduh_repo_tidak_publik() {
     let port = jalankan_tiruan(Tiruan {
         versi_txt: "9.9".into(),
         zip: zip_uji("v9.9"),
+        manifest_head: None,
+        manifest: Some(manifest_sah("v9.9", &zip_uji("v9.9"))),
         repo_404: true,
         repo_403: false,
         zip_404: false,
@@ -365,6 +409,8 @@ fn uji_unduh_paket_zip_tidak_ada() {
     let port = jalankan_tiruan(Tiruan {
         versi_txt: "9.9".into(),
         zip: Vec::new(),
+        manifest_head: None,
+        manifest: None,
         repo_404: false,
         repo_403: false,
         zip_404: true,
@@ -386,6 +432,8 @@ fn uji_unduh_cadangan_saat_api_dibatasi() {
     let port = jalankan_tiruan(Tiruan {
         versi_txt: "9.9".into(),
         zip: zip_uji("v9.9"),
+        manifest_head: Some(manifest_sah("v9.8", &zip_uji("v9.8"))),
+        manifest: Some(manifest_sah("v9.9", &zip_uji("v9.9"))),
         repo_404: false,
         repo_403: true,
         zip_404: false,
@@ -408,6 +456,8 @@ fn uji_unduh_cadangan_tolak_zip_basi() {
     let port = jalankan_tiruan(Tiruan {
         versi_txt: "9.9".into(),
         zip: zip_uji("v9.9"),
+        manifest_head: Some(manifest_sah("v1.96", &zip_uji("v1.96"))),
+        manifest: Some(manifest_sah("v9.9", &zip_uji("v9.9"))),
         repo_404: false,
         repo_403: true,
         zip_404: false,
@@ -423,3 +473,119 @@ fn uji_unduh_cadangan_tolak_zip_basi() {
         assert!(!n.ends_with(".npbtmp"), "sisa sementara tertinggal: {}", n);
     }
 }
+
+// ================= v3.11 (blueprint T8): manifest bertanda tangan =================
+
+/// Paket >= 3.11 TANPA manifest = DITOLAK (paket baru selalu dibuat
+/// workflow Rilis bersama MANIFEST.json; tidak ada = jalur tidak normal).
+#[test]
+fn uji_t8_paket_baru_tanpa_manifest_ditolak() {
+    let port = jalankan_tiruan(Tiruan {
+        versi_txt: "9.9".into(),
+        zip: zip_uji("v9.9"),
+        manifest: None,
+        manifest_head: None,
+        repo_404: false,
+        repo_403: false,
+        zip_404: false,
+        zip_head: Vec::new(),
+    });
+    let srv = spawn_dengan_tiruan("t8-tanpa-manifest", port);
+    let r = srv.jpost("update/download", r#"{"repo":"u/r"}"#);
+    assert_eq!(r.status, 400, "harus ditolak: {}", r.text());
+    assert!(r.ada("TANPA MANIFEST.json"), "pesan: {}", r.text());
+    assert!(!srv.app_dir.join("update").join("Bli-update.zip").exists());
+}
+
+/// Manifest SAH tapi isi zip DIGANTI (SHA tak cocok) = DITOLAK —
+/// pemalsuan isi paket setelah penandatanganan tertutup.
+#[test]
+fn uji_t8_zip_diganti_sha_tidak_cocok_ditolak() {
+    // manifest ditandatangani atas zip A, tapi server menyajikan zip B
+    // (beda isi) — SHA-256 tidak cocok.
+    let manifest_atas_a = manifest_sah("9.9", &zip_uji("v9.9"));
+    let zip_diganti = {
+        // satu byte berbeda: entri aset lebih besar
+        let mut entri: Vec<(&str, Vec<u8>)> = vec![
+            ("index.html", html_v("v9.9")),
+            ("aset.txt", vec![b'x'; 2500]), // BUKAN 2000
+        ];
+        entri.push(("bonus.txt", b"palsu".to_vec()));
+        buat_zip(&entri)
+    };
+    let port = jalankan_tiruan(Tiruan {
+        versi_txt: "9.9".into(),
+        zip: zip_diganti,
+        manifest: Some(manifest_atas_a),
+        manifest_head: None,
+        repo_404: false,
+        repo_403: false,
+        zip_404: false,
+        zip_head: Vec::new(),
+    });
+    let srv = spawn_dengan_tiruan("t8-sha-bedo", port);
+    let r = srv.jpost("update/download", r#"{"repo":"u/r"}"#);
+    assert_eq!(r.status, 400, "harus ditolak: {}", r.text());
+    assert!(r.ada("SHA-256 paket tidak cocok"), "pesan: {}", r.text());
+    assert!(!srv.app_dir.join("update").join("Bli-update.zip").exists());
+}
+
+/// Manifest dengan TANDA PALSU = DITOLAK keras (unduh_di_sha mengembalikan
+/// galat manifest sebelum menyentuh paket).
+#[test]
+fn uji_t8_tanda_palsu_ditolak() {
+    let m = bli::manifest::Manifest {
+        versi: "9.9".into(),
+        files: vec![bli::manifest::FileMan {
+            nama: "Bli-update.zip".into(),
+            sha: bli::manifest::sha256_hex(&zip_uji("v9.9")),
+        }],
+        commit: "tiruan".into(),
+    };
+    // tanda acak 64 hex — bukan HMAC kunci yang benar
+    let jahat = format!(
+        r#"{{"versi":"9.9","files":[{{"nama":"Bli-update.zip","sha":"{}"}}],"commit":"tiruan","tanda":"{}"}}"#,
+        &bli::manifest::sha256_hex(&zip_uji("v9.9")),
+        &"00".repeat(32)
+    );
+    let _ = m;
+    let port = jalankan_tiruan(Tiruan {
+        versi_txt: "9.9".into(),
+        zip: zip_uji("v9.9"),
+        manifest: Some(jahat.into_bytes()),
+        manifest_head: None,
+        repo_404: false,
+        repo_403: false,
+        zip_404: false,
+        zip_head: Vec::new(),
+    });
+    let srv = spawn_dengan_tiruan("t8-tanda-palsu", port);
+    let r = srv.jpost("update/download", r#"{"repo":"u/r"}"#);
+    assert_eq!(r.status, 400, "harus ditolak: {}", r.text());
+    assert!(r.ada("TANDA TANGAN MANIFEST TIDAK SAH"), "pesan: {}", r.text());
+}
+
+/// Paket pra-3.11 (mis. v3.10) TANPA manifest tetap SAH — jalur
+/// kompatibilitas SATU langkah dari versi lama (aturan >= 3.11).
+/// Versi aktif uji diturunkan dulu (file index.html kustom v3.9) supaya
+/// paket v3.10 > aktif tanpa perlu melompati 3.11.
+#[test]
+fn uji_t8_paket_lama_tanpa_manifest_tetap_sah() {
+    let port = jalankan_tiruan(Tiruan {
+        versi_txt: "3.10".into(),
+        zip: zip_uji("v3.10"),
+        manifest: None,
+        manifest_head: None,
+        repo_404: false,
+        repo_403: false,
+        zip_404: false,
+        zip_head: Vec::new(),
+    });
+    let srv = spawn_dengan_tiruan("t8-kompat", port);
+    // turunkan versi aktif ke v3.9 (index kustom) supaya v3.10 > aktif
+    std::fs::write(srv.app_dir.join("index.html"), html_v("v3.9")).expect("gagal menulis index aktif");
+    let r = srv.jpost("update/download", r#"{"repo":"u/r"}"#);
+    assert_eq!(r.status, 200, "pra-3.11 tanpa manifest harus sah: {}", r.text());
+    assert!(srv.app_dir.join("update").join("Bli-update.zip").exists());
+}
+

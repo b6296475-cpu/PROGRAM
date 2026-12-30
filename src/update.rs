@@ -1272,19 +1272,50 @@ fn unduh_terkunci_sha(state: &AppState, repo: &str, raw: &str) -> Result<InfoUnd
         )
     })?;
 
+    // v3.11 (blueprint T8): MANIFEST.json pada commit yang sama — paket
+    // BARU tanpa manifest sah DITOLAK; manifest yang ada VERIFIKASI
+    // tanda tangannya lalu SHA-256 paket dicocokkan.
+    let manifest_repo: Option<crate::manifest::BerkasManifest> = http_get(
+        &format!("{}/{}/{}/dist/MANIFEST.json", raw, repo, sha),
+        1024 * 1024,
+    )
+    .ok()
+    .and_then(|b| crate::manifest::BerkasManifest::dari_bytes(&b).ok());
+    // bila manifest ADA tapi TANDA TIDAK SAH -> dari_bytes mengembalikan
+    // Err; bedakan: file ada namun rusak/palsu = TOLAK keras.
+    let manifest_ada = {
+        match http_get(
+            &format!("{}/{}/{}/dist/MANIFEST.json", raw, repo, sha),
+            1024 * 1024,
+        ) {
+            Ok(b) => match crate::manifest::BerkasManifest::dari_bytes(&b) {
+                Ok(m) => Some(m),
+                Err(e) => return Err(format!("dist/MANIFEST.json: {}", e)),
+            },
+            Err(_) => None, // file tidak ada (repo lama) — jalur kompatibel
+        }
+    };
+    let _ = manifest_repo; // (dipakai manifest_ada)
+
     // paket zip dari commit YANG SAMA dengan VERSION.txt
     let (bytes, via) = ambil_paket(raw, &format!("/{}/{}/", repo, sha))
         .map(|(b, p)| (b, format!("{}@{}", p, &sha[..7.min(sha.len())])))?;
-    validasi_dan_pasang(state, repo, &bytes, &via, Some(&versi_repo), &sha)
+    validasi_dan_pasang(state, repo, &bytes, &via, Some(&versi_repo), &sha, manifest_ada)
 }
 
 /// Jalur CADANGAN: raw/HEAD tanpa api.github.com (bebas batas laju API).
 /// Cermin alur unduh v1.74-v1.95, tetapi dengan validasi versi SEBELUM
 /// paket menyentuh update\ (harus lebih baru dari versi aktif).
 fn unduh_raw_head(state: &AppState, repo: &str, raw: &str) -> Result<InfoUnduhan, String> {
+    // v3.11 (T8): jalur cadangan raw/HEAD juga memungut MANIFEST.json
+    // dari HEAD (komitmen sama dengan paket yang diunduh).
+    let manifest: Option<crate::manifest::BerkasManifest> =
+        http_get(&format!("{}/{}/HEAD/dist/MANIFEST.json", raw, repo), 1024 * 1024)
+            .ok()
+            .and_then(|b| crate::manifest::BerkasManifest::dari_bytes(&b).ok());
     let (bytes, via) =
         ambil_paket(raw, &format!("/{}/HEAD/", repo)).map(|(b, p)| (b, format!("{}@HEAD", p)))?;
-    validasi_dan_pasang(state, repo, &bytes, &via, None, "")
+    validasi_dan_pasang(state, repo, &bytes, &via, None, "", manifest)
 }
 
 // ================= v1.98: CEK PEMBARUAN TANPA UNDUH =================
@@ -1423,6 +1454,7 @@ fn validasi_dan_pasang(
     via: &str,
     versi_terkunci: Option<&str>,
     sha: &str,
+    manifest: Option<crate::manifest::BerkasManifest>,
 ) -> Result<InfoUnduhan, String> {
     let udir = state.update_dir();
     let _ = std::fs::create_dir_all(&udir);
@@ -1467,6 +1499,71 @@ fn validasi_dan_pasang(
             ));
         }
     }
+    // v3.11 (blueprint T8): VERIFIKASI MANIFEST BERTANDA TANGAN sebelum
+    // paket menyentuh update\. MANIFEST.json diunduh dari commit yang
+    // sama dengan paket; tanda tangan HMAC diverifikasi + SHA-256 paket
+    // dicocokkan dengan entri "Bli-update.zip". Paket versi >= 3.11 tanpa
+    // manifest = DITOLAK (paket baru selalu dipasang bersama manifest oleh
+    // workflow Rilis); paket lama pra-3.11 (tanpa manifest) tetap sah demi
+    // kompatibilitas pembaruan SATU langkah dari versi lama.
+    if let Some(m) = &manifest {
+        let cari = m
+            .manifest
+            .files
+            .iter()
+            .find(|f| f.nama.eq_ignore_ascii_case("Bli-update.zip"));
+        let sha_paket = crate::manifest::sha256_hex(bytes);
+        match cari {
+            Some(f) => {
+                if !f.sha.eq_ignore_ascii_case(&sha_paket) {
+                    let _ = std::fs::remove_file(&sementara);
+                    return Err(format!(
+                        "SHA-256 paket tidak cocok dengan MANIFEST.json (manifest {}, unduhan {}) — paket mungkin rusak/dipalsukan; T8 menolak pemasangan",
+                        &f.sha[..12.min(f.sha.len())],
+                        &sha_paket[..12.min(sha_paket.len())]
+                    ));
+                }
+            }
+            None => {
+                let _ = std::fs::remove_file(&sementara);
+                return Err(
+                    "MANIFEST.json tidak memuat entri Bli-update.zip — paket ditolak (T8)".into(),
+                );
+            }
+        }
+        if m.manifest.versi != v_zip {
+            let _ = std::fs::remove_file(&sementara);
+            return Err(format!(
+                "versi manifest ({}) != versi paket ({}) — paket ditolak (T8)",
+                m.manifest.versi, v_zip
+            ));
+        }
+        state.log_line(
+            "info",
+            &format!(
+                "T8: manifest v{} bertanda tangan sahih, SHA-256 paket cocok ({} file di manifest)",
+                m.manifest.versi,
+                m.manifest.files.len()
+            ),
+        );
+    } else if bandingkan_versi(&v_zip, "3.11") != std::cmp::Ordering::Less {
+        // paket BARU (>= 3.11) wajib manifest — workflow Rilis selalu
+        // menyusunnya; tidak ada = jalur tidak normal, tolak.
+        let _ = std::fs::remove_file(&sementara);
+        return Err(format!(
+            "paket v{} TANPA MANIFEST.json bertanda tangan — ditolak (T8: paket >= 3.11 wajib manifest)",
+            v_zip
+        ));
+    } else {
+        state.log_line(
+            "warn",
+            &format!(
+                "T8: paket v{} tanpa manifest (pra-3.11, kompatibilitas satu langkah)",
+                v_zip
+            ),
+        );
+    }
+
     // kedua jalur: HARUS lebih baru dari versi aktif
     let aktif = state.active_version();
     let v_aktif = aktif

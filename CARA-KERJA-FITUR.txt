@@ -353,6 +353,14 @@ LAIN-LAIN (BUKAN FITUR PROSES)
 ------------------------------
 - PEMBARUAN APLIKASI (tombol NPB NYELL / versi): cek, unduh,
   pasang, dan rollback - lihat file CARA-PAKAI.txt.
+- v3.11 - PAKET PEMBARUAN BERTANDA TANGAN: setiap paket rilis kini
+  disertai MANIFEST.json yang ditandatangani (mencatat versi, sidik
+  jari SHA-256 file paket, dan commit sumber). Saat mengunduh
+  pembaruan, aplikasi memeriksa tanda tangan itu DULU: paket yang
+  isinya diganti setelah ditandatangani, manifest palsu, atau paket
+  baru tanpa manifest sama sekali DITOLAK sebelum dipasang. Perilaku
+  dari sisi pengguna sama persis (notif pembaruan, tombol pasang,
+  rollback) - hanya lapisan pemeriksaan yang bertambah.
 - v3.9 - ANTREAN PROSES BERAT (performa & ketahanan): fitur yang
   memproses file besar (LINE00, PERUBAHAN, KKSO, ID DPD, EXPDATE,
   ITEM TIDAK BERGERAK, dan tulis file hasil) kini berjalan pada

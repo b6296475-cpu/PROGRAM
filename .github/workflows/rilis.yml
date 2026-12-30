@@ -161,6 +161,18 @@ jobs:
           Write-Host "Isi dist/:"
           Get-ChildItem dist | ForEach-Object { Write-Host ("  {0}  {1} KB" -f $_.Name, [Math]::Round($_.Length/1KB)) }
 
+      # v3.11 (blueprint T8): susun + TANDATANGANI dist/MANIFEST.json —
+      # manifest memuat versi, SHA-256 tiap file dist/ (VERSION.txt,
+      # Bli-update.zip) dan SHA commit sumber; ditandatangani HMAC-SHA256
+      # dengan kunci yang ditanam aplikasi (src/manifest.rs). Unduhan
+      # pembaruan kini MENOLAK paket >= 3.11 tanpa manifest sah.
+      - name: Tandatangani MANIFEST.json (T8)
+        shell: pwsh
+        run: |
+          $sha = "${{ github.sha }}"
+          cargo run --release --target x86_64-pc-windows-msvc --bin tanda-manifest -- dist ${{ steps.ver.outputs.ver }} $sha
+          Get-Content dist/MANIFEST.json
+
       - name: Bli.exe sebagai artefak (unduh manual, tetap ada)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

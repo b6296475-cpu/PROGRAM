@@ -52,6 +52,20 @@ fn zip_uji(versi: &str) -> Vec<u8> {
     w.finish().unwrap().into_inner()
 }
 
+/// v3.11 (T8): MANIFEST.json bertanda tangan sah untuk zip versi v.
+fn manifest_sah(v: &str, zip: &[u8]) -> Vec<u8> {
+    let m = bli::manifest::Manifest {
+        versi: v.trim_start_matches('v').to_string(),
+        files: vec![bli::manifest::FileMan {
+            nama: "Bli-update.zip".into(),
+            sha: bli::manifest::sha256_hex(zip),
+        }],
+        commit: "tiruan".into(),
+    };
+    let tanda = bli::manifest::tandatangani(&m);
+    bli::manifest::BerkasManifest { manifest: m, tanda }.ke_json().into_bytes()
+}
+
 /// Server tiruan GitHub yang HANYA mengenali repo u/r (pola tests/unduh_flow):
 ///   GET /repos/u/r                   -> {"default_branch":"main"}
 ///   GET /repos/u/r/commits/main      -> {"sha": SHA}
@@ -67,6 +81,7 @@ fn jalankan_tiruan() -> u16 {
     std::thread::spawn(move || {
         let versi_txt = b"9.9".to_vec();
         let zip = zip_uji("v9.9");
+        let manifest = manifest_sah("v9.9", &zip);
         for req in server.incoming_requests() {
             let url = req.url().split('?').next().unwrap_or("").to_string();
             let (status, data, ct): (u16, Vec<u8>, &str) = if url == "/repos/u/r" {
@@ -81,6 +96,10 @@ fn jalankan_tiruan() -> u16 {
                 (200, versi_txt.clone(), "text/plain")
             } else if url == format!("/u/r/{}/dist/Bli-update.zip", SHA) {
                 (200, zip.clone(), "application/zip")
+            } else if url == format!("/u/r/{}/dist/MANIFEST.json", SHA) {
+                (200, manifest.clone(), "application/json")
+            } else if url == "/u/r/HEAD/dist/MANIFEST.json" {
+                (200, manifest.clone(), "application/json")
             } else {
                 (404, b"404: Not Found".to_vec(), "text/plain")
             };
