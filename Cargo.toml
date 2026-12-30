@@ -97,3 +97,73 @@ path = "src/main.rs"
 [[bin]]
 name = "tanda-manifest"
 path = "src/bin/tanda-manifest.rs"
+
+[dependencies]
+tiny_http = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1"
+percent-encoding = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+getrandom = "0.3"
+# v1.83: kirim OTP persetujuan pembaruan ke Telegram Bot API lewat HTTPS
+# (ureq = klien HTTP sinkron ringan, TLS rustls — cocok dengan gaya tiny_http).
+ureq = { version = "2", default-features = false, features = ["tls"] }
+# v2.99 (blueprint T3): verifikasi sandi di backend — sha256 rantai 3000
+# putaran PERSIS mesin frontend (lihat src/auth.rs).
+sha2 = "0.10"
+hmac = "0.12"
+# v3.01 (blueprint T6): hash sandi memory-hard Argon2id untuk rekaman
+# bayangan migrasi (src/auth.rs) — murni Rust, tanpa dependensi C,
+# aman untuk build Windows CI. Hanya fitur "alloc" (buffer blok RAM);
+# PHC string/rand/zeroize tidak dipakai — hanya hash mentah ke hex.
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+
+# v3.16 (Fase 5 Health Center): statvfs ruang disk + clock CPU di Linux.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+tao = "0.38"
+wry = "0.58"
+rfd = "0.15"
+raw-window-handle = "0.6"
+windows-sys = { version = "0.59", features = [
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Foundation",
+    # v2.8: watchdog loop-macet menghentikan proses WebView2 anak sendiri
+    # (enumerasi proses + hentikan) supaya loop yang menggantung lepas.
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+    # v2.92: deteksi — pemasangan dua tahap; tahap TERLIHAT memasang
+    # penginstal yang butuh admin lewat ShellExecuteEx "runas" (jendela
+    # UAC + jendela penginstal standar — "seperti install biasa").
+    # (SHELLEXECUTEINFOW di Win32_UI_ShelL juga memakai tipe HKEY dari
+    # Win32_System_Registry — fitur itu wajib ikut menyala.)
+    "Win32_UI_Shell",
+    "Win32_System_Registry",
+    # v3.00 (blueprint T7): DPAPI CryptProtectData/CryptUnprotectData
+    # untuk token bot Telegram di config.json (src/rahasia.rs).
+    "Win32_Security_Cryptography",
+    # v3.16 (Fase 5 Health Center): RAM proses (GetProcessMemoryInfo) +
+    # waktu CPU (GetProcessTimes — Win32_System_Threading sudah aktif) +
+    # ruang disk (GetDiskFreeSpaceExW).
+    "Win32_System_ProcessStatus",
+    "Win32_Storage_FileSystem",
+] }
+
+# build.rs: kompres frontend (konstanta Rust src/frontend.rs) -> gzip agar
+# exe menanam versi jauh lebih kecil (v1.75; sumber pindah ke Rust di
+# v1.82) — dekompresi lewat flate2 saat dibutuhkan.
+[build-dependencies]
+flate2 = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[profile.dev]
+opt-level = 1
