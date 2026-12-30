@@ -439,3 +439,17 @@ FOLDER DATA\BACKUP\HOST\<tanggal>\ ke tempat asalnya
 pengguna.json & sesi-sandi.json: FOLDER DATA\akun\), nyalakan
 aplikasi lagi. Bila keduanya hilang sekaligus, login tetap bisa
 lewat akun bawaan npb.
+
+15. VERSI SKEMA FILE HOST (v3.13)
+----------------------------------
+File host (config.json, akun\sesi-sandi.json) memuat tanda
+"versiSkema" dan dikelola lewat SATU lapisan penyimpanan atomik
+(tulis ke file .tmp lalu dipindahkan - file takut pernah
+setengah jadi; manifest pemasangan installed-files.json ikut
+atomik). Saat versi skema lama ditemukan, aplikasi memigrasi
+OTOMATIS dengan validasi; SEBELUM menyentuh apa pun, isi asli
+disalin ke:  <file>.pra-migrasi  (mis. config.json.pra-migrasi).
+PEMULIHAN bila migrasi bermasalah: tutup aplikasi, salin isi
+<file>.pra-migrasi kembali menggantikan <file>, nyalakan lagi.
+Migrasi pertama (v0 -> v1, config.json): token bot Telegram
+yang masih polos langsung terproteksi DPAPI saat istirahat.

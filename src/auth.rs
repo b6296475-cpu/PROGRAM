@@ -387,17 +387,14 @@ fn turunkan_sandi(state: &AppState, user: &str, fp: &str, pw: &str) -> bool {
         fp: fp.to_string(),
         h,
     });
-    if let Some(dir) = p.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let tmp = p.with_extension("json.tmp");
-    let json = serde_json::json!({ "users": recs }).to_string();
-    if std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, &p).is_ok() {
-        true
-    } else {
-        let _ = std::fs::remove_file(&tmp);
-        false
-    }
+    // v3.13 (Fase 3): tulis lewat lapisan penyimpanan — atomik + cap
+    // versiSkema (host-eksklusif; baca_sandi toleran bidang asing).
+    crate::store::tulis_json_versi(
+        &p,
+        serde_json::json!({ "users": recs }),
+        crate::store::SKEMA_SANDI,
+    )
+    .is_ok()
 }
 
 /// v3.8 (blueprint T12): HAPUS kolom s/h lawas satu pengguna dari file
@@ -454,8 +451,9 @@ fn hapus_hash_lawas(state: &AppState, jalur: &std::path::Path, user: &str, hash_
     if !ada_yang_dihapus {
         return;
     }
-    let tmp = jalur.with_extension("json.tmp");
-    if std::fs::write(&tmp, o.to_string()).is_ok() && std::fs::rename(&tmp, jalur).is_ok() {
+    // v3.13 (Fase 3): atomik lewat lapisan penyimpanan (pengguna.json
+    // sengaja TIDAK bercap versi — file ini juga ditulis frontend).
+    if crate::store::tulis_json(jalur, &o).is_ok() {
         state.log_line(
             "info",
             &format!(
@@ -463,8 +461,6 @@ fn hapus_hash_lawas(state: &AppState, jalur: &std::path::Path, user: &str, hash_
                 user.trim()
             ),
         );
-    } else {
-        let _ = std::fs::remove_file(&tmp);
     }
 }
 

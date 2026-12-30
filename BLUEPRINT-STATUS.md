@@ -92,11 +92,13 @@ blanking, race, pemulihan reset).
 ### 1c. Format data (inventaris)
 
 - config.json (host): folder, otp_chat_id, gh_repo; otp_bot_token
-  v3.00 terproteksi DPAPI ("dpapi:"+hex; polos lawas tetap diterima).
-- akun\sesi-sandi.json (v3.01, T6): rekaman bayangan sandi Argon2id
-  milik backend {users:[{u,s(garam),fp(sidik jari h lawas),h}]},
-  diturunkan otomatis saat login sah; hash lawas pengguna.json
-  TIDAK diubah (frontend masih memakainya — lihat T12).
+  v3.00 terproteksi DPAPI ("dpapi:"+hex; polos lawas tetap diterima);
+  v3.13 bercap versiSkema=1 & dimigrasi tervalidasi lewat lapisan
+  penyimpanan (src/store.rs; cadangan pra-migrasi config.json.pra-migrasi).
+- akun\sesi-sandi.json (v3.01, T6; v3.13 bercap versiSkema=1):
+  rekaman bayangan sandi Argon2id milik backend
+  {versiSkema, users:[{u,s(garam),fp(sidik jari h lawas),h}]},
+  diturunkan otomatis saat login sah.
 - deteksi.json (host): hasil deteksi pendukung + dilaporkan + coba.
 - IndexedDB frontend (DB v9): store schedule/pbro/monitoring/itb
   (riwayat hasil per tanggal), settings, sumber (9 slot file + bytes),
@@ -242,7 +244,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback, delegasi login + hapus hash lawas | **COMPLETED SELURUHNYA (T1–T7, T11, T12)** | v2.98–v3.01, v3.3, v3.8 |
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) mesin CSV selesai; batch-5 ANTREAN KERJA BERAT (v3.9, §3.2 job queue) selesai; sisa: profil rilis / cache-evaluasi / worker frontend (non-inti) | v3.4–v3.7, v3.9 |
-| 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
+| 3 — Architecture/Data | Modularisasi, repository layer, migrasi | IN_PROGRESS — batch-1 v3.13: lapisan penyimpanan host (repository layer: semua tulis JSON host satu titik atomik + versiSkema eksplisit + migrasi tervalidasi + cadangan pra-migrasi; installed-files.json atomik); sisa: modularisasi api.rs, skema IndexedDB frontend, audit impor-ulang tanpa duplikasi | v3.13 |
 | 4 — Automation | Updater tanda tangan, backup terjadwal/retensi, CI least-privilege | COMPLETED SELURUHNYA (T10 v3.10; T8 v3.11 — audit T1-T12 tertutup; backup terjadwal §3.5 v3.12) | v3.10–v3.12 |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
 
@@ -255,8 +257,12 @@ putar murni, migrasi+rotasi+kehilangan file) + tests/benchmark.rs
 (1 uji: bench-dasar lari penuh semua fitur di CI, mode --kecil) +
 tests/backup_flow.rs (3 uji: backup harian otomatis + manifest
 SHA-256, retensi, integritas & bangun ulang) + unit src/backup.rs
-(3 uji: nama-tanggal, pilih-retensi, verifikasi dir).
-Semua 28 suite (206 uji) wajib hijau sebelum rilis tiap batch.
+(3 uji: nama-tanggal, pilih-retensi, verifikasi dir) + unit
+src/store.rs (6 uji: tulis atomik, migrasi sukses/gagal/sudah-
+terkini, langkah token dpapi, muat config lawas) +
+tests/store_flow.rs (1 uji: migrasi skema ujung-ke-ujung di server
+nyata + tanpa migrasi ulang + cap sesi-sandi).
+Semua 29 suite (213 uji) wajib hijau sebelum rilis tiap batch.
 
 ## 3. Rencana batch berikutnya (urut, satu batch per rilis)
 
@@ -316,13 +322,18 @@ Semua 28 suite (206 uji) wajib hijau sebelum rilis tiap batch.
     menyala + manifest SHA-256 + retensi 30 + uji pemulihan tiga
     titik: saat dibuat / tiap menyala / /api/backup/status; panel
     SUMBER frontend + tests/backup_flow.rs).
-15. Berikutnya (satu batch per rilis): Fase 3 Architecture/Data
-    (modularisasi, repository layer, migrasi skema) ATAU Fase 5
-    Interface (Health Center / Diagnostic Center — bahan status
-    backup/versions/jobQueue kini tersedia di API) — urutan
-    menunggu prioritas pemilik.
+15. ~~Fase 3 batch-1: lapisan penyimpanan host (repository layer) +
+    versi skema eksplisit + migrasi tervalidasi~~ — SELESAI di v3.13
+    (src/store.rs; migrasi nyata pertama: config v0→v1 token bot
+    polos → DPAPI saat istirahat; installed-files.json kini atomik).
+16. Berikutnya (satu batch per rilis): Fase 3 batch-2 (modularisasi
+    api.rs / skema IndexedDB frontend / audit impor-ulang tanpa
+    duplikasi) ATAU Fase 5 Interface (Health Center / Diagnostic
+    Center — bahan status backup/versions/jobQueue kini tersedia di
+    API) — urutan menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.13 — Fase 3 batch-1: lapisan penyimpanan host + versi skema + migrasi tervalidasi.
 - v3.12 — Fase 4 §3.5: backup host terjadwal + retensi + uji pemulihan (FASE 4 SELURUHNYA SELESAI).
 - v3.11 — Fase 4 T8: manifest paket pembaruan bertanda tangan (audit T1-T12 tertutup seluruhnya).
 - v3.10 — Fase 4 T10: CI least-privilege (uji/rilis terpisah, pin SHA, gate uji).

@@ -387,15 +387,8 @@ fn ubah_simpanan(state: &AppState, f: impl FnOnce(&mut HasilDeteksi)) {
 /// Simpan hasil deteksi secara atomik (tulis .tmp lalu rename) — file
 /// setengah jadi tidak pernah terbaca sebagai simpanan sah.
 fn simpan(path: &Path, hasil: &HasilDeteksi) {
-    if let Some(induk) = path.parent() {
-        let _ = std::fs::create_dir_all(induk);
-    }
-    if let Ok(teks) = serde_json::to_string_pretty(hasil) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, teks).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
-        }
-    }
+    // v3.13 (Fase 3): tulis lewat lapisan penyimpanan (atomik terpusat).
+    let _ = crate::store::tulis_json(path, hasil);
 }
 
 /// Definisi alat berbasis perintah (diperiksa dengan `--version`).

@@ -216,8 +216,12 @@ pub fn read_installed_files(state: &AppState) -> Vec<String> {
 }
 
 fn write_installed_files(state: &AppState, files: &[String]) -> std::io::Result<()> {
+    // v3.13 (Fase 3): manifest pemasangan (dipakai ROLLBACK mengenali
+    // file yang dipasang) ditulis ATOMIK lewat lapisan penyimpanan —
+    // setengah tertulis = rollback bingung; dulu fs::write polos.
     let json = serde_json::to_vec_pretty(files).unwrap_or_default();
-    std::fs::write(state.installed_files_path(), json)
+    crate::store::tulis_bytes(&state.installed_files_path(), &json)
+        .map_err(|e| std::io::Error::other(e))
 }
 
 // ================= cadangan menyeluruh =================
@@ -265,8 +269,9 @@ fn backup_current(state: &AppState) -> std::io::Result<PathBuf> {
         }
     }
     // simpan juga manifest agar rollback bisa memulihkan daftar file utuh
+    // (v3.13: atomik lewat lapisan penyimpanan)
     let manifest_json = serde_json::to_vec_pretty(&manifest).unwrap_or_default();
-    let _ = std::fs::write(dir.join("installed-files.json"), manifest_json);
+    let _ = crate::store::tulis_bytes(&dir.join("installed-files.json"), &manifest_json);
 
     let meta = BackupMeta {
         version: ver,

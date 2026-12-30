@@ -251,10 +251,9 @@ pub fn jalan_sekali(state: &AppState) {
         "dibuatMs": crate::timefmt::now_ms(),
         "files": recs,
     });
-    if let Err(e) = std::fs::write(
-        dir_hari.join(NAMA_MANIFEST),
-        serde_json::to_string_pretty(&manifest).unwrap_or_default(),
-    ) {
+    // v3.13 (Fase 3): manifest ditulis atomik lewat lapisan penyimpanan
+    // (kehadirannya menandai salinan lengkap — tak boleh setengah jadi).
+    if let Err(e) = crate::store::tulis_json(&dir_hari.join(NAMA_MANIFEST), &manifest) {
         state.log_line("warn", &format!("BACKUP HOST GAGAL: menulis manifest ({})", e));
         let _ = std::fs::remove_dir_all(&dir_hari);
         return;

@@ -150,18 +150,21 @@ impl AppState {
     pub fn new(token: String, app_dir: PathBuf, config_path: PathBuf) -> Self {
         let mut roots = HashMap::new();
         roots.insert("src".to_string(), app_dir.clone());
-        let mut cfg: StoredConfig = std::fs::read(&config_path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        // v3.00 (blueprint T7): token bot Telegram terproteksi DPAPI saat
-        // istirahat — buka saat muat (nilai polos lawas tetap diterima;
-        // blob yang tidak bisa dibuka = kosong, fail closed).
+        // v3.13 (blueprint Fase 3 §3.4): muat config lewat LAPISAN
+        // PENYIMPANAN dengan MIGRASI SKEMA EKSPLISIT (config.json bercap
+        // versiSkema; versi lama dimigrasi tervalidasi + dicadangkan ke
+        // config.json.pra-migrasi — lihat src/store.rs). Token bot di
+        // FILE terproteksi DPAPI sejak migrasi v1; di memori tetap polos.
+        let mut catatan_skema = Vec::new();
+        let mut cfg: StoredConfig = crate::store::muat_config(&config_path, &mut catatan_skema);
+        // v3.00 (blueprint T7): buka token saat muat (nilai polos lawas
+        // tetap diterima; blob yang tidak bisa dibuka = kosong, fail
+        // closed).
         cfg.otp_bot_token = crate::rahasia::buka(&cfg.otp_bot_token).unwrap_or_default();
         if !cfg.folder.is_empty() {
             roots.insert("main".to_string(), PathBuf::from(&cfg.folder));
         }
-        Self {
+        let state = Self {
             token,
             app_dir: app_dir.clone(),
             config_path,
@@ -177,7 +180,12 @@ impl AppState {
             auth: Mutex::new(crate::auth::AuthState::default()),
             #[cfg(windows)]
             proxy: Mutex::new(None),
+        };
+        // catatan migrasi skema masuk log aplikasi (setelah state siap)
+        for c in catatan_skema {
+            state.log_line(c.level, &c.pesan);
         }
+        state
     }
 
     #[cfg(windows)]
@@ -199,18 +207,13 @@ impl AppState {
 
     fn save_config(&self) {
         // v3.00 (blueprint T7): token bot Telegram diproteksi DPAPI saat
-        // disimpan (di memori tetap polos). Config lawas berisi polos akan
-        // terenkripsi otomatis pada penyimpanan pertama sesudah v3.00.
+        // disimpan (di memori tetap polos). v3.13 (Fase 3): tulis lewat
+        // lapisan penyimpanan — atomik + cap versiSkema (migrasi skema
+        // eksplisit; lihat src/store.rs).
         let mut c = self.cfg.lock().unwrap().clone();
         c.otp_bot_token = crate::rahasia::proteksi(&c.otp_bot_token);
-        let json = serde_json::to_string_pretty(&c).unwrap_or_default();
-        if let Some(parent) = self.config_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let tmp = self.config_path.with_extension("json.tmp");
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, &self.config_path);
-        }
+        let v = serde_json::to_value(&c).unwrap_or(serde_json::Value::Null);
+        let _ = crate::store::tulis_json_versi(&self.config_path, v, crate::store::SKEMA_CONFIG);
     }
 
     /// Catat folder data utama (dipilih lewat dialog) — tersimpan permanen.

@@ -1,5 +1,13 @@
 [package]
 name = "bli"
+# v3.13: BLUEPRINT Fase 3 §3.4 batch-1 — LAPISAN PENYIMPANAN HOST:
+# semua tulis file JSON host lewat satu titik atomik (src/store.rs;
+# installed-files.json — manifest yang dipakai rollback — kini atomik
+# juga, dulu fs::write polos) + VERSI SKEMA EKSPLISIT (versiSkema pada
+# config.json & akun\sesi-sandi.json) + MIGRASI TERVALIDASI dengan
+# cadangan pra-migrasi & jalur pemulihan; migrasi nyata pertama:
+# config v0->v1 token bot Telegram polos -> DPAPI saat istirahat
+# SEKARANG (menutup jendela v3.00 yang menunggu simpan berikutnya).
 # v3.12: BLUEPRINT Fase 4 §3.5 — BACKUP HOST TERJADWAL: file penting
 # (config.json, deteksi.json, akun\pengguna.json, akun\sesi-sandi.json,
 # data\pengguna.json) dicadangkan otomatis sekali per hari ke
@@ -22,7 +30,7 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-version = "3.12.0"
+version = "3.13.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
