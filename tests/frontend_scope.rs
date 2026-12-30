@@ -1,0 +1,277 @@
+// v3.17.2 (perbaikan tombol MASUK) — UJI STATIS LINTAS-SCOPE SKRIP.
+//
+// AKAR MASALAH yang dijaga uji ini: index.html tersusun dari banyak blok
+// <script> yang SALING TERPISAH (scope per blok). Jembatan API lokal
+// (pj = POST + token + suntik sesi, post = POST + token) didefinisikan di
+// dalam IIFE blok "npbNative" — sejak v2.99 blok lain (npbLogin, lalu
+// npbSumberModule di v3.12+) memanggil pj()/post() LANGSUNG tanpa
+// kualifikasi. Karena keduanya tidak pernah diekspos ke scope global,
+// SETIAP klik MASUK sejak v3.8 melempar ReferenceError "pj is not defined"
+// di dalam promise — login gagal TANPA pesan; tombol terasa mati (laporan
+// pemilik: "tombol masuk tidak bekerja"). Galat hanya terlihat di
+// error-log host sebagai baris [promise].
+//
+// Uji ini memindai INDEX_HTML secara statis (frontend tak punya harness
+// uji JS — pola yang sama dengan tests/frontend_skema.rs) dan menjaga
+// EMPAT invariant agar kelas bug ini tidak kembali:
+//   A. blok npbNative WAJIB mengekspos jembatan ke scope global
+//      (window.pj= / window.post=) di jalur aplikasi (?npb= ada);
+//   B. jalur browser-biasa (tanpa ?npb=) WAJIB tetap menyediakan
+//      window.pj/window.post penolakan-jelas (NoHostError) — supaya
+//      kegagalan SELALU tampak sebagai pesan, bukan ReferenceError diam;
+//   C. setiap blok <script> yang memanggil pj()/post() tanpa kualifikasi
+//      harus puas syarat A (atau mendefinisikan keduanya sendiri).
+//   D. (v3.17.3) LOGIN CADANGAN LOKAL: backend hanya mengenal folder yang
+//      DICATAT HOST + akun tertanam — folder tersambung lewat pemilih
+//      WebView2 tidak terlihat host, jadi verifikasi lokal pra-v3.8 wajib
+//      tetap ada sebagai cadangan (tanpa sesi backend, rate-limit
+//      dihormati); ganti sandi punya cadangan setara.
+//
+// Uji ini sengaja TIDAK mencoba mem-parse JavaScript sepenuhnya — ia
+// hanya mematok pola spesifik yang dipakai kode nyata (panggilan
+// `pj(` / `post(` tidak didahului `.` atau `$`), sehingga cukup kuat
+// menangkap regresi kelas ini tanpa parser JS penuh.
+
+const HTML: &str = include_str!("../src/frontend.rs");
+
+/// Satu blok <script ...> ... </script> (batas baris).
+struct Blok {
+    id: String,
+    isi: String,
+}
+
+/// Pisahkan INDEX_HTML menjadi daftar blok <script> (id dari atribut;
+/// blok tanpa id diberi nama "anon<n>").
+fn blok_script() -> Vec<Blok> {
+    let mut out = Vec::new();
+    let sisa = HTML
+        .split("<script")
+        .skip(1) // bagian sebelum <script pertama
+        .map(|s| s.strip_prefix(' ').unwrap_or(s));
+    for (n, bagian) in sisa.enumerate() {
+        // potong sampai </script> pertama (isi blok)
+        let Some(isi) = bagian.split("</script>").next() else {
+            continue;
+        };
+        // id dari tag pembuka: <script id="...">
+        let id = isi
+            .split('>')
+            .next()
+            .and_then(|tag| {
+                tag.split("id=\"").nth(1).map(|s| s.split('"').next().unwrap_or("").to_string())
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("anon{}", n + 1));
+        out.push(Blok { id, isi: isi.to_string() });
+    }
+    out
+}
+
+/// Apakah teks memuat panggilan `pj(` / `post(` TANPA kualifikasi
+/// (tidak didahului '.', '$', '_' atau huruf/angka — mengecualikan
+/// `__NPB.post(`, `window.pj(`, `npbPj(`, `x.post(`, `dgEkspor(` dll).
+fn panggilan_bugil(teks: &str, nama: &str) -> bool {
+    let bait = teks.as_bytes();
+    let pat = format!("{}(", nama);
+    let mut dari = 0;
+    while let Some(pos) = teks[dari..].find(&pat) {
+        let i = dari + pos;
+        let sebelum_ok = i == 0
+            || {
+                let c = bait[i - 1];
+                !(c == b'.' || c == b'$' || c == b'_' || c.is_ascii_alphanumeric())
+            };
+        // definisi sendiri ("function pj(" / "pj =") bukan pemanggilan
+        let sekitar = &teks[i.saturating_sub(12)..(i + pat.len()).min(teks.len())];
+        let definisi = sekitar.contains("function ") || sekitar.contains("= function");
+        if sebelum_ok && !definisi {
+            return true;
+        }
+        dari = i + pat.len();
+    }
+    false
+}
+
+/// Apakah blok MENDFINISIKAN sendiri pj/post lokal.
+fn definisi_sendiri(teks: &str, nama: &str) -> bool {
+    teks.contains(&format!("function {}(", nama))
+        || teks.contains(&format!("var {} =", nama))
+        || teks.contains(&format!("window.{} =", nama))
+}
+
+#[test]
+fn uji_jembatan_pj_post_ekspos_global() {
+    let blok = blok_script();
+    let nat = blok
+        .iter()
+        .find(|b| b.id == "npbNative")
+        .expect("blok npbNative harus ada");
+
+    // A. jalur aplikasi: window.pj= / window.post= WAJIB diekspos.
+    //    (letak persisnya boleh berapa pun di dalam IIFE; yang penting
+    //    penetapan global itu ada.)
+    assert!(
+        nat.isi.contains("window.pj=pj;"),
+        "npbNative harus mengekspos window.pj=pj; — tanpa ini SETIAP login (auth/login) melempar ReferenceError diam-diam (bug v3.8–v3.17.1: tombol MASUK tidak bekerja)"
+    );
+    assert!(
+        nat.isi.contains("window.post=post;"),
+        "npbNative harus mengekspos window.post=post; — npbSumberModule (diagnostic/export) memanggil post() tanpa kualifikasi"
+    );
+
+    // B. jalur browser biasa (tanpa host): tetap ada window.pj/window.post
+    //    yang menolak jelas — pengguna lihat pesan, bukan tombol mati.
+    let cabang_biasa = nat
+        .isi
+        .split("if(!q){")
+        .nth(1)
+        .and_then(|s| s.split("return;").next())
+        .expect("cabang browser-biasa if(!q){...return;} harus ada di npbNative");
+    assert!(
+        cabang_biasa.contains("window.pj=") && cabang_biasa.contains("window.post="),
+        "cabang browser-biasa npbNative harus menyediakan window.pj/window.post penolakan (NoHostError) supaya galat selalu tampak sebagai pesan"
+    );
+}
+
+#[test]
+fn uji_blok_lain_pakai_pj_post_terjaga() {
+    let blok = blok_script();
+    let nat = blok
+        .iter()
+        .find(|b| b.id == "npbNative")
+        .expect("blok npbNative harus ada");
+    let terekspos = nat.isi.contains("window.pj=pj;") && nat.isi.contains("window.post=post;");
+
+    // C. setiap blok pemanggil tanpa kualifikasi tergantung pada eksposisi
+    //    global (atau definisi sendiri) — daftar semua pelanggar sekaligus
+    //    supaya kegagalan uji langsung menunjuk bloknya.
+    let mut pelanggar = Vec::new();
+    for b in &blok {
+        if b.id == "npbNative" {
+            continue;
+        }
+        for nama in ["pj", "post"] {
+            if panggilan_bugil(&b.isi, nama)
+                && !definisi_sendiri(&b.isi, nama)
+                && !terekspos
+            {
+                pelanggar.push(format!("blok {} memanggil {}() tanpa kualifikasi", b.id, nama));
+            }
+        }
+    }
+    assert!(
+        pelanggar.is_empty(),
+        "panggilan pj()/post() lintas-scope tanpa jembatan global: {:?} — ekspos window.pj/window.post di npbNative (lihat uji_jembatan_pj_post_ekspos_global)",
+        pelanggar
+    );
+
+    // daftar blok pemakai jembatan — kutub dokumentasi: kalau blok ini
+    // berubah nama/dihapus, tinjau ulang pemakaiannya.
+    let pemakai: Vec<String> = blok
+        .iter()
+        .filter(|b| {
+            b.id != "npbNative"
+                && (panggilan_bugil(&b.isi, "pj") || panggilan_bugil(&b.isi, "post"))
+        })
+        .map(|b| b.id.clone())
+        .collect();
+    assert_eq!(
+        pemakai,
+        vec!["npbLogin".to_string(), "npbSumberModule".to_string()],
+        "blok pemakai pj/post saat ini: npbLogin (auth/login, auth/logout, ganti sandi) + npbSumberModule (backup/status, health, diagnostic, diagnostic/export) — perubahan daftar ini harus disertai peninjauan scope"
+    );
+}
+
+#[test]
+fn uji_do_login_galat_sinkron_tertangkap() {
+    // v3.17.2: panggilan auth/login di doLogin/savePassword dibungkus
+    // Promise.resolve().then(...) — pelajaran dari bug: lempar-sinkron
+    // (ReferenceError) lolos dari .catch dan login mati TANPA pesan.
+    // Pola ini memastikan galat apa pun (termasuk regresi jembatan)
+    // SELALU sampai ke gagalLogin/showErr sebagai pesan pengguna.
+    let login = blok_script()
+        .into_iter()
+        .find(|b| b.id == "npbLogin")
+        .expect("blok npbLogin harus ada");
+    let n_bungkus = login.isi.matches("Promise.resolve().then(function () {").count()
+        + login.isi.matches("Promise.resolve().then(function(){").count();
+    assert!(
+        n_bungkus >= 2,
+        "doLogin dan savePassword harus memanggil pj('auth/login',...) lewat pembungkus Promise.resolve().then(...) supaya galat sinkron tertangkap .catch (ditemukan: {} pembungkus)",
+        n_bungkus
+    );
+}
+
+/// v3.17.3 (perbaikan "hanya akun npb yang bisa masuk") — LOGIN CADANGAN
+/// LOKAL. Backend (verifikator tunggal sejak v3.8) hanya membaca FOLDER
+/// DATA yang DICATAT HOST + akun tertanam; folder tersambung lewat pemilih
+/// WebView2 tidak pernah dilihat host, sehingga semua akun folder ditolak
+/// (hanya npb lolos). Uji ini menjaga agar cadangan lokal tidak hilang
+/// lagi: kedua cabang gagal auth/login di doLogin HARUS melewati
+/// loginCadangan, yang (a) menghormati kunci rate-limit backend, (b) hanya
+/// menerima rekaman dengan s+hash sah dan hashPw yang cocok, (c) tidak
+/// pernah menyetel sesi backend; ganti sandi punya cadangan setara.
+#[test]
+fn uji_login_cadangan_lokal() {
+    let login = blok_script()
+        .into_iter()
+        .find(|b| b.id == "npbLogin")
+        .expect("blok npbLogin harus ada");
+
+    // fungsi cadangan ada + dipakai di KEDUA cabang gagal (tanpa sesi & .catch)
+    assert!(
+        login.isi.contains("function loginCadangan("),
+        "loginCadangan harus ada di npbLogin — tanpa ini akun folder pada komputer yang foldernya TIDAK tercatat host (pemilih WebView2) tidak bisa masuk sama sekali (bug v3.8–v3.17.2: hanya akun tertanam npb yang lolos)"
+    );
+    assert!(
+        login.isi.contains("loginCadangan(u, p, null, synced);"),
+        "cabang .then tanpa sesi harus memanggil loginCadangan"
+    );
+    assert!(
+        login.isi.contains("loginCadangan(u, p, e, synced);"),
+        "cabang .catch harus memanggil loginCadangan"
+    );
+
+    // (a) kunci rate-limit backend dihormati — "Terlalu banyak" tidak dicoba lokal
+    let n_hormat = login
+        .isi
+        .matches("pesanAwal.indexOf(\"Terlalu banyak\") === 0")
+        .count();
+    assert_eq!(
+        n_hormat, 1,
+        "loginCadangan wajib memeriksa pesan rate-limit backend sebelum mencoba verifikasi lokal"
+    );
+
+    // (b) verifikasi lokal: rekaman dengan s+hash sah + hashPw yang cocok
+    assert!(
+        login.isi.contains("user.s && user.h && String(hashPw(user.s, p)) === String(user.h)"),
+        "loginCadangan hanya boleh menerima bila salt+hash terisi dan hashPw(salt, sandi) cocok — hash kosong (sudah dihapus backend lewat migrasi Argon2id) tidak akan pernah cocok"
+    );
+
+    // (c) login cadangan TANPA sesi backend — penanda sesi terbatas disetel,
+    //     sesi backend justru dikosongkan (aksi admin tetap dijaga T3)
+    assert!(
+        login.isi.contains("window.__npbLoginLokal = true;"),
+        "login cadangan wajib menandai __npbLoginLokal (chip peringatan admin)"
+    );
+    assert!(
+        login.isi.contains("window.__npbSesiBackend = \"\";\n      window.__npbLoginLokal = true;"),
+        "login cadangan tidak boleh membawa sesi backend (keamanan T3: gerbang admin tetap berbasis sesi)"
+    );
+
+    // ganti sandi: cadangan setara (sandi lama diverifikasi lokal)
+    assert!(
+        login.isi.contains("function sandiLamaDitolak("),
+        "savePassword wajib punya cadangan lokal (sandiLamaDitolak) — akun yang tidak dikenal backend tetap harus bisa ganti sandi"
+    );
+    assert!(
+        login.isi.contains("cu.s && cu.h && String(hashPw(cu.s, o)) === String(cu.h)"),
+        "cadangan ganti sandi memverifikasi sandi lama terhadap salt+hash lokal"
+    );
+
+    // chip admin: tanda "sesi admin nonaktif" untuk login cadangan
+    assert!(
+        login.isi.contains("__npbLoginLokal && u.r === \"admin\""),
+        "doUnlock wajib menandai admin login-cadangan (sesi admin nonaktif) supaya jelas kenapa aksi host ditolak"
+    );
+}
