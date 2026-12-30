@@ -140,16 +140,27 @@ lokal vs runner CI akan beda; catat lingkungan saat membandingkan):
 | dpddup | 30.000 | 723,1 | 273.720 | 7.909.667 |
 | expdate | 30.000 | 700,4 | 219.712 | 4.836.758 |
 | perubahan | 30.000 | 650,2 | 32.844 | 30.006* |
-| itb | 10.000 | 1.974,9 | 553.876 | 1.095.913 |
+| itb | 10.000 | **191,3 (v3.4)** | **36.690 (v3.4)** | 1.095.913 |
 
 *perubahan: hasil = jumlah baris terproses (bukan byte keluaran).
 
+Angka `itb` versi v3.2 (sebelum optimalisasi Fase 2): 1.974,9 ms /
+553.876 KB / 1.095.913 byte — sesudah optimalisasi v3.4 (streaming
+kolom-terpakai, dataset & profil sama): **191,3 ms / 36.690 KB /
+1.095.913 byte** — 10x lebih cepat, puncak RSS turun 93%, byte
+keluaran IDENTIK (regresi nol; dijaga uji ekuivalensi TRNH-DBF
+baru + fixture golden). Definisi benchmark tidak berubah (dataset
+dan parameter sama), baris lain tidak disentuh sehingga tetap
+banding-antar-versi.
+
 Pengamatan awal untuk Fase 2 (Performance):
-- ITB jauh paling berat: ~2 detik & 554 MB peak untuk 10 ribu
-  produk (pola: 2 file TRNH × 155 kolom × 31 hari stok) — target
-  optimalisasi #1 (streaming/HashMap permintaan-kecil).
+- ~~ITB jauh paling berat: ~2 detik & 554 MB peak untuk 10 ribu
+  produk~~ — SELESAI di v3.4 (Fase 2 batch-1): baca TRNH/MASTERDC/
+  ketplu kini streaming hanya kolom terpakai; lihat tabel di atas.
 - Mesin CSV lain ~0,4–0,7 detik @30 ribu baris, RAM 140–274 MB
-  (sebanding ukuran isi) — sehat untuk ukuran data nyata DC.
+  (sebanding ukuran isi) — sehat untuk ukuran data nyata DC;
+  kandidat lanjutan Fase 2 bila mau digenjot lagi (dpddup 274 MB
+  paling besar), tapi jauh tidak seburuk ITB semula.
 - Bila menambah baris dataset/parameter benchmark, angka acuan tabel
   ini WAJIB dicatat ulang (definisi benchmark berubah).
 
@@ -161,7 +172,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 |---|---|---|---|
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback | COMPLETED (T1–T7, T11); sisa PLANNED (T12 delegasi login frontend) | v2.98–v3.01, v3.3 |
-| 2 — Performance | CSV, RAM, konkurensi, cache, UI | PLANNED (tunggu T9) | — |
+| 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB SELESAI (v3.4: 10x cepat, RSS −93%, byte keluaran identik); sisa: mesin CSV lain / konkurensi / cache / UI | v3.4 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
 | 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | PLANNED (T8, T10) | — |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
@@ -173,7 +184,8 @@ limit login, migrasi argon2id transparan) + unit src/rahasia.rs
 (3 uji DPAPI putar/legacy/asing) + unit src/auth.rs (2 uji argon2id:
 putar murni, migrasi+rotasi+kehilangan file) + tests/benchmark.rs
 (1 uji: bench-dasar lari penuh semua fitur di CI, mode --kecil).
-Semua 24 suite (185 uji) wajib hijau sebelum rilis tiap batch.
+Semua 24 suite (186 uji — bertambah 1 pada v3.4: uji ekuivalensi
+TRNH-DBF di itb_flow) wajib hijau sebelum rilis tiap batch.
 
 ## 3. Rencana batch berikutnya (urut, satu batch per rilis)
 
@@ -186,9 +198,16 @@ Semua 24 suite (185 uji) wajib hijau sebelum rilis tiap batch.
    (tabel angka acuan di 1e).
 5. ~~(audit v2.99) T11: gerbang sesi untuk rollback~~ — SELESAI di
    v3.3 (sesi peran apa pun + jalur darurat CLI --rollback).
-6. Fase 2 Performance (T9 selesai — angka dasar tersedia): mulai dari
-   ITB (paling berat: ~2 dtk & 554 MB @10 ribu produk, lihat 1e).
+6. ~~Fase 2 Performance batch-1: ITB (paling berat: ~2 dtk & 554 MB
+   @10 ribu produk, lihat 1e)~~ — SELESAI di v3.4 (streaming kolom
+   terpakai; 191 ms / 36 MB; byte keluaran identik; uji ekuivalensi
+   TRNH-DBF baru).
+7. Fase 2 lanjutan (bertahap, satu batch per rilis): kandidat
+   berikutnya mesin CSV besar (dpddup 274 MB / kkso 216 MB peak
+   @30 ribu) ATAU T12 (delegasi login frontend, sisa Fase 1) —
+   urutan menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.4 — Fase 2 batch-1: optimalisasi ITB (lihat 1e).
 - v3.3 — Fase 1 T11: gerbang sesi rollback + jalur darurat CLI.
 - v3.2 — Fase 0 T9: benchmark dasar (tabel 1e).

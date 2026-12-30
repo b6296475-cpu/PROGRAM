@@ -49,7 +49,7 @@
 // dari fitur ITB (frontend v2.6) ataupun lewat penyimpanan permanen
 // LINE00 (data\ketplu.csv / api.ketpluText) — keduanya struktur plu,ket.
 
-use crate::convert::{csv_join, csv_line, find_col, read_csv_auto};
+use crate::convert::{csv_join, csv_line, read_csv_stream};
 use crate::jsutil::{civil_from_days, days_from_civil, js_num_string, parse_dbf, DbfTable};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -146,82 +146,66 @@ fn err<T>(log: &mut Vec<String>, msg: String) -> Result<T, ItbError> {
     })
 }
 
-// ================= tabel normal (CSV atau DBF -> baris berkunci) =================
+// ================= tabel DBF (materialisasi) + akses kolom berindeks =================
 
-/// Baris tabel dinormalisasi: kunci UPPERCASE (nama kolom), nilai string.
+/// v3.4 (Fase 2 blueprint, optimasi ITB) — dua lapis perbaikan:
+///
+/// 1. Jalur CSV kini SEPENUHNYA STREAMING lewat `read_csv_stream`
+///    (CsvDictIter v2.4): indeks kolom dicari SEKALI per file lalu tiap
+///    baris diekstrak HANYA untuk sel yang dipakai mesin (PRDCD/PLU, LT,
+///    TGLUPD, STOCK rentang; desc/frac/acost/ptag/jtd masterdc; PLU/KET
+///    ketplu) — file TRNH 155 kolom x 10 ribu baris x 2 file TIDAK pernah
+///    dimaterialisasi. Sebelumnya `csv_rows` membangun SATU HashMap per
+///    baris berisi SEMUA kolom (kunci String dialokasi ulang tiap baris)
+///    DI ATAS hasil `read_csv_auto` yang juga mematerialisasi peta per
+///    barisnya — jutaan alokasi kunci + dua salinan isi file hidup
+///    bersamaan (puncak RSS 554 MB & ~1,8 dtk — tabel 1e).
+/// 2. Hasil bagian TRNH tidak lagi di-clone() utuh dua kali.
+///
+/// TabRows kini HANYA untuk jalur DBF (parse_dbf memang mematerialisasi);
+/// representasinya matriks berindeks — tanpa HashMap per baris.
+/// Semantik sel identik dengan lawas: kolom tak ada / baris pendek -> ""
+/// (NStr Python); nama duplikat -> kemunculan TERAKHIR menang (cermin
+/// insert-terakhir-menang peta lawas).
 struct TabRows {
-    rows: Vec<HashMap<String, String>>,
-    cols: Vec<String>,
+    colidx: HashMap<String, usize>, // nama UPPERCASE -> indeks kolom
+    rows: Vec<Vec<String>>,         // nilai per baris (urut kolom asli)
+}
+
+impl TabRows {
+    /// Semantik find_col lawas (kandidat berurutan, trim + tanpa peduli
+    /// besar huruf, nama duplikat: TERAKHIR menang) — versi indeks.
+    fn find_col(&self, candidates: &[&str]) -> Option<usize> {
+        for c in candidates {
+            if let Some(&i) = self.colidx.get(&c.trim().to_uppercase()) {
+                return Some(i);
+            }
+        }
+        None
+    }
 }
 
 fn dbf_rows(t: &DbfTable) -> TabRows {
+    let mut colidx = HashMap::with_capacity(t.fields.len());
+    for (i, f) in t.fields.iter().enumerate() {
+        // duplikat nama (tak lazim di DBF): TERAKHIR menang (cermin peta lawas)
+        colidx.insert(f.name.to_uppercase(), i);
+    }
     let mut rows = Vec::with_capacity(t.records.len());
     for r in &t.records {
-        let mut m: HashMap<String, String> = HashMap::new();
-        for (k, v) in r {
-            let s = match v {
-                Value::String(s) => s.clone(),
-                Value::Number(n) => js_num_string(n.as_f64().unwrap_or(0.0)),
-                Value::Bool(b) => b.to_string(),
+        let v: Vec<String> = t
+            .fields
+            .iter()
+            .map(|f| match r.get(&f.name) {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Number(n)) => js_num_string(n.as_f64().unwrap_or(0.0)),
+                Some(Value::Bool(b)) => b.to_string(),
                 _ => String::new(),
-            };
-            m.insert(k.to_uppercase(), s);
-        }
-        rows.push(m);
-    }
-    TabRows {
-        cols: t.fields.iter().map(|f| f.name.to_uppercase()).collect(),
-        rows,
-    }
-}
-
-fn csv_rows(text: &str, label: &str) -> Result<TabRows, String> {
-    match read_csv_auto(text, label) {
-        Ok(t) => {
-            let mut rows = Vec::with_capacity(t.rows.len());
-            for r in &t.rows {
-                let mut m: HashMap<String, String> = HashMap::new();
-                for name in &t.headers {
-                    // sel hilang (baris pendek) -> "" (NStr Python, bukan "None")
-                    let v = r.get(name).and_then(|x| x.clone()).unwrap_or_default();
-                    m.insert(name.trim().to_uppercase(), v);
-                }
-                rows.push(m);
-            }
-            Ok(TabRows {
-                cols: t.headers.iter().map(|h| h.trim().to_uppercase()).collect(),
-                rows,
             })
-        }
-        Err(e) => Err(e),
+            .collect();
+        rows.push(v);
     }
-}
-
-fn read_tab(src: &Option<TabSrc>, label: &str) -> Result<Option<TabRows>, String> {
-    match src {
-        None => Ok(None),
-        Some(TabSrc::Csv(text)) => {
-            if text.trim().is_empty() {
-                return Ok(None);
-            }
-            csv_rows(text, label).map(Some)
-        }
-        Some(TabSrc::Dbf(buf)) => {
-            if buf.is_empty() {
-                return Ok(None);
-            }
-            Ok(Some(dbf_rows(&parse_dbf(buf))))
-        }
-    }
-}
-
-fn col_row(row: &HashMap<String, String>, names: &[&str]) -> String {
-    for n in names {
-        if let Some(v) = row.get(*n) {
-            return v.trim().to_string();
-        }
-    }
-    String::new()
+    TabRows { colidx, rows }
 }
 
 /// _to_num Python (NaN-safe): cell kosong / bukan angka -> 0.
@@ -353,40 +337,139 @@ struct TrnhRow {
     stocks: [f64; 32], // terisi sesuai bagian file (trnh1: 1..6, trnh2: 7..31)
 }
 
-fn baca_trnh(tab: &TabRows, range_lo: usize, range_hi: usize) -> (Vec<TrnhRow>, Option<String>) {
-    let mut out = Vec::with_capacity(tab.rows.len());
-    let mut tglupd: Option<String> = None;
-    let stock_cols: Vec<Option<String>> = (1..=31usize)
-        .map(|i| {
-            let nm = format!("STOCK{:02}", i);
-            tab.cols.iter().find(|c| *c == &nm).cloned()
-        })
-        .collect();
-    for r in &tab.rows {
-        let prdcd = col_row(r, &["PRDCD", "PLU"]);
-        if prdcd.is_empty() {
-            continue;
-        }
-        let mut stocks = [0.0f64; 32];
-        for i in range_lo..=range_hi {
-            if let Some(Some(c)) = stock_cols.get(i - 1) {
-                if let Some(v) = r.get(c) {
-                    stocks[i] = to_num(v);
-                }
+/// Indeks kolom TRNH yang dipakai mesin — dicari SEKALI per file
+/// (bukan per baris seperti peta lawas).
+struct TrnhIdx {
+    prdcd: Option<usize>,
+    lt: Option<usize>,
+    tglupd: Option<usize>,
+    stock: [Option<usize>; 32], // 1..=31 terpakai (indeks 0 sengaja kosong)
+}
+
+/// `f` = pencari kolom: CsvDictIter::find_col (CSV streaming) atau
+/// TabRows::find_col (DBF materialisasi) — semantik kandidat berurutan.
+fn trnh_idx(mut f: impl FnMut(&[&str]) -> Option<usize>) -> TrnhIdx {
+    let mut stock = [None; 32];
+    for i in 1..=31usize {
+        let nm = format!("STOCK{:02}", i);
+        stock[i] = f(&[&nm]);
+    }
+    TrnhIdx {
+        prdcd: f(&["PRDCD", "PLU"]),
+        lt: f(&["LT"]),
+        tglupd: f(&["TGLUPD"]),
+        stock,
+    }
+}
+
+/// Ekstraksi SATU baris TRNH -> TrnhRow (dipakai jalur CSV streaming dan
+/// DBF). `tglupd` menerima kandidat TGLUPD sah pertama (persis lawas:
+/// baris dengan sel kosong/"nan" dilewati). Kolom tak ada / baris pendek
+/// -> nilai "" (NStr Python); PRDCD kosong -> baris dilewati.
+fn trnh_row(
+    r: &[String],
+    idx: &TrnhIdx,
+    range_lo: usize,
+    range_hi: usize,
+    tglupd: &mut Option<String>,
+) -> Option<TrnhRow> {
+    let prdcd = match idx.prdcd {
+        Some(i) => r.get(i).map(|s| s.trim()).unwrap_or(""),
+        None => "",
+    };
+    if prdcd.is_empty() {
+        return None;
+    }
+    let mut stocks = [0.0f64; 32];
+    for i in range_lo..=range_hi {
+        if let Some(ix) = idx.stock[i] {
+            // baris pendek: sel tak ada -> stok tetap 0 (idem "" -> 0)
+            if let Some(v) = r.get(ix) {
+                stocks[i] = to_num(v);
             }
         }
-        let lt = col_row(r, &["LT"]);
-        if tglupd.is_none() {
-            if let Some(v) = r.get("TGLUPD") {
+    }
+    let lt = match idx.lt {
+        Some(i) => r.get(i).map(|s| s.trim()).unwrap_or(""),
+        None => "",
+    };
+    if tglupd.is_none() {
+        if let Some(i) = idx.tglupd {
+            if let Some(v) = r.get(i) {
                 let s = v.trim();
                 if !s.is_empty() && !s.eq_ignore_ascii_case("nan") {
-                    tglupd = Some(s.to_string());
+                    *tglupd = Some(s.to_string());
                 }
             }
         }
-        out.push(TrnhRow { prdcd, lt, stocks });
+    }
+    Some(TrnhRow {
+        prdcd: prdcd.to_string(),
+        lt: lt.to_string(),
+        stocks,
+    })
+}
+
+/// Jalur DBF (materialisasi parse_dbf — tak terhindarkan untuk DBF):
+/// matriks berindeks + ekstraksi kolom terpakai.
+fn baca_trnh_dbf(t: &TabRows, range_lo: usize, range_hi: usize) -> (Vec<TrnhRow>, Option<String>) {
+    let idx = trnh_idx(|c| t.find_col(c));
+    let mut out = Vec::with_capacity(t.rows.len());
+    let mut tglupd: Option<String> = None;
+    for r in &t.rows {
+        if let Some(row) = trnh_row(r, &idx, range_lo, range_hi, &mut tglupd) {
+            out.push(row);
+        }
     }
     (out, tglupd)
+}
+
+/// Jalur CSV STREAMING (v3.4): baris TRNH diekstrak langsung dari
+/// CsvDictIter — hanya sel terpakai (PRDCD/PLU, LT, TGLUPD, STOCK rentang)
+/// yang dialokasikan; kolom lain TRNH tidak pernah masuk RAM. Semantik sel
+/// persis jalur lawas (kolom tak ada / baris pendek -> "").
+fn baca_trnh_csv(
+    text: &str,
+    label: &str,
+    range_lo: usize,
+    range_hi: usize,
+) -> Result<(Vec<TrnhRow>, Option<String>), String> {
+    let it = read_csv_stream(text, label)?;
+    let idx = trnh_idx(|c| it.find_col(c));
+    let mut out = Vec::new();
+    let mut tglupd: Option<String> = None;
+    for r in it {
+        if let Some(row) = trnh_row(&r, &idx, range_lo, range_hi, &mut tglupd) {
+            out.push(row);
+        }
+    }
+    Ok((out, tglupd))
+}
+
+/// Baca satu sumber TRNH sesuai rentang stok (CSV streaming; DBF lewat
+/// parse_dbf). None = slot kosong / file kosong (idem read_tab lawas).
+fn baca_trnh_tab(
+    src: &Option<TabSrc>,
+    label: &str,
+    lo: usize,
+    hi: usize,
+) -> Result<Option<(Vec<TrnhRow>, Option<String>)>, String> {
+    match src {
+        None => Ok(None),
+        Some(TabSrc::Csv(text)) => {
+            if text.trim().is_empty() {
+                return Ok(None);
+            }
+            baca_trnh_csv(text, label, lo, hi).map(Some)
+        }
+        Some(TabSrc::Dbf(buf)) => {
+            if buf.is_empty() {
+                return Ok(None);
+            }
+            let t = dbf_rows(&parse_dbf(buf));
+            Ok(Some(baca_trnh_dbf(&t, lo, hi)))
+        }
+    }
 }
 
 struct MdcRow {
@@ -399,6 +482,96 @@ struct MdcRow {
     jtd: String,
 }
 
+/// Indeks kolom MASTERDC yang dipakai vlookup — dicari SEKALI per file.
+struct MdcIdx {
+    prdcd: Option<usize>,
+    desc: Option<usize>,
+    lt: Option<usize>,
+    acost: Option<usize>,
+    ptag: Option<usize>,
+    frac: Option<usize>,
+    jtd: Option<usize>,
+}
+
+fn mdc_idx(f: impl Fn(&[&str]) -> Option<usize>) -> MdcIdx {
+    MdcIdx {
+        prdcd: f(&["PRDCD", "PLU"]),
+        desc: f(&["DESC2", "DESC", "DESKRIPSI", "DISKRIPSI"]),
+        lt: f(&["LT"]),
+        acost: f(&["ACOST"]),
+        ptag: f(&["PTAG"]),
+        frac: f(&["FRAC"]),
+        jtd: f(&["JTD"]),
+    }
+}
+
+/// Sel berindeks: kolom tak ada / baris pendek -> "" (idem g lawas).
+fn sel(r: &[String], i: Option<usize>) -> String {
+    match i {
+        Some(x) => r.get(x).map(|v| v.trim().to_string()).unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
+/// Baris MASTERDC -> (PRDCD, MdcRow) — pemakaian sel lewat indeks.
+fn mdc_row(r: &[String], idx: &MdcIdx) -> (String, MdcRow) {
+    let prdcd = sel(r, idx.prdcd);
+    let acost = sel(r, idx.acost);
+    let acost_num = to_num(&acost);
+    (
+        prdcd,
+        MdcRow {
+            desc2: sel(r, idx.desc),
+            lt: sel(r, idx.lt),
+            acost_num,
+            acost,
+            ptag: sel(r, idx.ptag),
+            frac: sel(r, idx.frac),
+            jtd: sel(r, idx.jtd),
+        },
+    )
+}
+
+/// MASTERDC -> peta vlookup per PRDCD.
+/// v3.4 (Fase 2): CSV dibaca STREAMING (CsvDictIter) — peta terbangun
+/// langsung dari baris yang lewat, file penuh tidak dimaterialisasi; DBF
+/// tetap lewat parse_dbf. Baris kembar: TERAKHIR menang (idem insert lawas).
+fn baca_mdc(src: &Option<TabSrc>) -> Result<HashMap<String, MdcRow>, String> {
+    let mut mdc: HashMap<String, MdcRow> = HashMap::new();
+    match src {
+        None => return Ok(mdc),
+        Some(TabSrc::Csv(text)) => {
+            if text.trim().is_empty() {
+                return Ok(mdc);
+            }
+            let it = read_csv_stream(text, "MASTERDC")?;
+            let idx = mdc_idx(|c| it.find_col(c));
+            for r in it {
+                let (prdcd, row) = mdc_row(&r, &idx);
+                if prdcd.is_empty() {
+                    continue;
+                }
+                mdc.insert(prdcd, row);
+            }
+        }
+        Some(TabSrc::Dbf(buf)) => {
+            if buf.is_empty() {
+                return Ok(mdc);
+            }
+            let t = dbf_rows(&parse_dbf(buf));
+            let idx = mdc_idx(|c| t.find_col(c));
+            for r in &t.rows {
+                let (prdcd, row) = mdc_row(r, &idx);
+                if prdcd.is_empty() {
+                    continue;
+                }
+                mdc.insert(prdcd, row);
+            }
+        }
+    }
+    Ok(mdc)
+}
+
 pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
     let t0 = Instant::now();
     let mut log: Vec<String> = Vec::new();
@@ -406,15 +579,17 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
     log.push("[Step 1/6] Baca file TRNH1 / TRNH2 / MASTERDC / ketplu...".into());
 
     // TRNH1 / TRNH2 — minimal satu harus ada.
-    let t1 = match read_tab(&inp.trnh1, "TRNH1") {
-        Ok(t) => t,
+    // v3.4 (Fase 2): dibaca STREAMING hanya kolom terpakai (baca_trnh_tab);
+    // hasil bagian tidak lagi di-clone() utuh dua kali.
+    let m1 = match baca_trnh_tab(&inp.trnh1, "TRNH1", 1, 6) {
+        Ok(x) => x,
         Err(e) => return err(&mut log, format!("Gagal membaca TRNH1: {}", e)),
     };
-    let t2 = match read_tab(&inp.trnh2, "TRNH2") {
-        Ok(t) => t,
+    let m2 = match baca_trnh_tab(&inp.trnh2, "TRNH2", 7, 31) {
+        Ok(x) => x,
         Err(e) => return err(&mut log, format!("Gagal membaca TRNH2: {}", e)),
     };
-    if t1.is_none() && t2.is_none() {
+    if m1.is_none() && m2.is_none() {
         return err(
             &mut log,
             "File TRNH1 dan TRNH2 belum ada — upload keduanya (slot SUMBER DATA TRNH1 = stok H-1 s.d H-6, TRNH2 = stok H-7 s.d H-31), atau salah satu bila file TRNH lengkap 31 hari.".into(),
@@ -424,41 +599,40 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
     // TRNH1: stock01-06; TRNH2: stock07-31.
     // Bila salah satu file tidak ada, bagian yang hilang dibaca dari file
     // yang ada (file TRNH lengkap 31 hari sah dipakai sendirian).
-    let (rows1, tgl1) = match &t1 {
-        Some(t) => baca_trnh(t, 1, 6),
-        None => (Vec::new(), None),
-    };
-    let (rows2, tgl2) = match &t2 {
-        Some(t) => baca_trnh(t, 7, 31),
-        None => (Vec::new(), None),
-    };
-    let (rows1_b, tgl1_b) = if t1.is_none() {
-        // TRNH2 saja: ambil stock01-06 dari TRNH2 (file lengkap)
-        match &t2 {
-            Some(t) => baca_trnh(t, 1, 6),
-            None => (Vec::new(), None),
+    let dari_trnh2 = m1.is_none() && m2.is_some(); // baris "TRNH1" datang dari TRNH2
+    let dari_trnh1 = m2.is_none() && m1.is_some(); // baris "TRNH2" datang dari TRNH1
+    let (rows1_b, tgl1_b) = match m1 {
+        Some(x) => x,
+        None => {
+            // TRNH2 saja: ambil stock01-06 dari TRNH2 (file lengkap)
+            match baca_trnh_tab(&inp.trnh2, "TRNH2", 1, 6) {
+                Ok(Some(x)) => x,
+                Ok(None) => (Vec::new(), None),
+                Err(e) => return err(&mut log, format!("Gagal membaca TRNH2: {}", e)),
+            }
         }
-    } else {
-        (rows1.clone(), tgl1.clone())
     };
-    let rows2_b: Vec<TrnhRow> = if t2.is_none() {
-        match &t1 {
-            Some(t) => baca_trnh(t, 7, 31).0,
-            None => Vec::new(),
+    let (rows2_b, tgl2_b) = match m2 {
+        Some(x) => x,
+        None => {
+            // TRNH1 saja: ambil stock07-31 dari TRNH1 (file lengkap)
+            match baca_trnh_tab(&inp.trnh1, "TRNH1", 7, 31) {
+                Ok(Some(x)) => x,
+                Ok(None) => (Vec::new(), None),
+                Err(e) => return err(&mut log, format!("Gagal membaca TRNH1: {}", e)),
+            }
         }
-    } else {
-        rows2.clone()
     };
 
     log.push(format!(
         "   TRNH1: {} baris (stock01-06 = H-6 s.d H-1){}",
         rows1_b.len(),
-        if t1.is_none() && t2.is_some() { " — dari file TRNH2 (file tunggal lengkap)" } else { "" }
+        if dari_trnh2 { " — dari file TRNH2 (file tunggal lengkap)" } else { "" }
     ));
     log.push(format!(
         "   TRNH2: {} baris (stock07-31 = H-31 s.d H-7){}",
         rows2_b.len(),
-        if t2.is_none() && t1.is_some() { " — dari file TRNH1 (file tunggal lengkap)" } else { "" }
+        if dari_trnh1 { " — dari file TRNH1 (file tunggal lengkap)" } else { "" }
     ));
 
     // gabung stock per PRDCD. Set sumber HANYA menulis bagiannya sendiri
@@ -486,44 +660,11 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
     }
 
     // MASTERDC
-    let mdc_tab = match read_tab(&inp.masterdc, "MASTERDC") {
-        Ok(t) => t,
+    // v3.4 (Fase 2): vlookup dibaca STREAMING — lihat baca_mdc.
+    let mdc = match baca_mdc(&inp.masterdc) {
+        Ok(m) => m,
         Err(e) => return err(&mut log, format!("Gagal membaca MASTERDC: {}", e)),
     };
-    let mut mdc: HashMap<String, MdcRow> = HashMap::new();
-    if let Some(t) = &mdc_tab {
-        let c_prdcd = find_col(&t.cols, &["PRDCD", "PLU"]);
-        let c_desc = find_col(&t.cols, &["DESC2", "DESC", "DESKRIPSI", "DISKRIPSI"]);
-        let c_lt = find_col(&t.cols, &["LT"]);
-        let c_acost = find_col(&t.cols, &["ACOST"]);
-        let c_ptag = find_col(&t.cols, &["PTAG"]);
-        let c_frac = find_col(&t.cols, &["FRAC"]);
-        let c_jtd = find_col(&t.cols, &["JTD"]);
-        let g = |r: &HashMap<String, String>, c: &Option<String>| -> String {
-            match c {
-                Some(n) => r.get(n).map(|v| v.trim().to_string()).unwrap_or_default(),
-                None => String::new(),
-            }
-        };
-        for r in &t.rows {
-            let prdcd = g(r, &c_prdcd);
-            if prdcd.is_empty() {
-                continue;
-            }
-            let acost = g(r, &c_acost);
-            let acost_num = to_num(&acost);
-            let row = MdcRow {
-                desc2: g(r, &c_desc),
-                lt: g(r, &c_lt),
-                acost_num,
-                acost,
-                ptag: g(r, &c_ptag),
-                frac: g(r, &c_frac),
-                jtd: g(r, &c_jtd),
-            };
-            mdc.insert(prdcd, row); // kembar: baris pertama menang (vlookup)
-        }
-    }
     log.push(format!(
         "   MASTERDC: {} baris (desc/frac/acost/ptag/jtd/lt) — vlookup per PRDCD",
         mdc.len()
@@ -539,21 +680,22 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
     let mut ketplu_map: HashMap<String, String> = HashMap::new();
     if let Some(text) = &inp.ketplu {
         if !text.trim().is_empty() {
-            match csv_rows(text, "ketplu") {
-                Ok(t) => {
-                    let c_plu = find_col(&t.cols, &["PLU", "PRDCD"]);
-                    let c_ket = find_col(&t.cols, &["KET", "KETERANGAN"]);
+            // v3.4 (Fase 2): streaming (idem mesin lain — tidak mematerialisasi).
+            match read_csv_stream(text, "ketplu") {
+                Ok(it) => {
+                    let c_plu = it.find_col(&["PLU", "PRDCD"]);
+                    let c_ket = it.find_col(&["KET", "KETERANGAN"]);
                     match c_plu {
-                        Some(c) => {
-                            for r in &t.rows {
-                                if let Some(v) = r.get(&c) {
+                        Some(ci) => {
+                            for r in it {
+                                if let Some(v) = r.get(ci) {
                                     let s = v.trim();
                                     if s.is_empty() || s.eq_ignore_ascii_case("nan") {
                                         continue;
                                     }
-                                    let ket = match &c_ket {
-                                        Some(kc) => r
-                                            .get(kc)
+                                    let ket = match c_ket {
+                                        Some(ki) => r
+                                            .get(ki)
                                             .map(|x| x.trim().to_string())
                                             .unwrap_or_default(),
                                         None => String::new(),
@@ -581,9 +723,9 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
 
     // TGLUPD dinamis
     let info_tgl: Option<InfoTgl> = {
-        let raw = tgl1_b.clone().or_else(|| tgl2.clone());
+        let raw = tgl1_b.as_deref().or(tgl2_b.as_deref());
         match raw {
-            Some(s) => baca_tglupd(&s).map(|(tgl, h1, h3)| InfoTgl { tgl_proses: tgl, h1, h3 }),
+            Some(s) => baca_tglupd(s).map(|(tgl, h1, h3)| InfoTgl { tgl_proses: tgl, h1, h3 }),
             None => None,
         }
     };

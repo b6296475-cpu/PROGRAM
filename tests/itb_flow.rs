@@ -178,25 +178,27 @@ fn prdcd_utama(csv: &str) -> Vec<String> {
         .collect()
 }
 
+/// Base64 kecil (untuk byte DBF di JSON uji).
+fn b64_str(data: &[u8]) -> String {
+    const TBL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        out.push(TBL[(n >> 18) as usize & 63] as char);
+        out.push(TBL[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { TBL[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TBL[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
 /// Kirim ke /api/itb/process dengan MASTERDC versi DBF (base64).
 fn proses_dbf(srv: &Server, trnh1: &str, trnh2: &str, mdc_dbf: &[u8], ketplu: &str) -> (u16, Value) {
-    let b64 = {
-        const TBL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in mdc_dbf.chunks(3) {
-            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-            let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
-            out.push(TBL[(n >> 18) as usize & 63] as char);
-            out.push(TBL[(n >> 12) as usize & 63] as char);
-            out.push(if chunk.len() > 1 { TBL[(n >> 6) as usize & 63] as char } else { '=' });
-            out.push(if chunk.len() > 2 { TBL[n as usize & 63] as char } else { '=' });
-        }
-        out
-    };
     let body = json!({
         "trnh1": { "kind": "csv", "text": trnh1 },
         "trnh2": { "kind": "csv", "text": trnh2 },
-        "masterdc": { "kind": "dbf", "b64": b64 },
+        "masterdc": { "kind": "dbf", "b64": b64_str(mdc_dbf) },
         "ketplu": ketplu,
     });
     let r = srv.jpost("itb/process", &body.to_string());
@@ -204,7 +206,8 @@ fn proses_dbf(srv: &Server, trnh1: &str, trnh2: &str, mdc_dbf: &[u8], ketplu: &s
 }
 
 /// Bangun DBF dBase III minimal (parser parse_dbf): field (nama, tipe, panjang).
-fn buat_dbf(field: &[(&str, char, u8)], rows: &[Vec<String>]) -> Vec<u8> {
+/// Nama field String supaya STOCK01..31 dinamis bisa dipakai.
+fn buat_dbf(field: &[(String, char, u8)], rows: &[Vec<String>]) -> Vec<u8> {
     let n_rec = rows.len() as u32;
     let rec_size: u16 = 1 + field.iter().map(|f| f.2 as u16).sum::<u16>();
     let h_size: u16 = 32 + 32 * field.len() as u16 + 1;
@@ -735,14 +738,14 @@ fn uji_itb_masterdc_dbf() {
     let trnh2 = tulis_trnh(&prdcd, &semua5, (7, 31), "20261107");
 
     // DBF: PRDCD(C) DESC2(C) LT(C) ACOST(N) PTAG(C) FRAC(N) JTD(N)
-    let fields: Vec<(&str, char, u8)> = vec![
-        ("PRDCD", 'C', 8),
-        ("DESC2", 'C', 20),
-        ("LT", 'C', 6),
-        ("ACOST", 'N', 10),
-        ("PTAG", 'C', 4),
-        ("FRAC", 'N', 4),
-        ("JTD", 'N', 4),
+    let fields: Vec<(String, char, u8)> = vec![
+        ("PRDCD".to_string(), 'C', 8),
+        ("DESC2".to_string(), 'C', 20),
+        ("LT".to_string(), 'C', 6),
+        ("ACOST".to_string(), 'N', 10),
+        ("PTAG".to_string(), 'C', 4),
+        ("FRAC".to_string(), 'N', 4),
+        ("JTD".to_string(), 'N', 4),
     ];
     let rows = vec![vec![
         "2001".to_string(),
@@ -776,6 +779,130 @@ fn uji_itb_masterdc_dbf() {
     pf.cek(kolom(r, "depo", h) == "DEPO-2001", "depo DEPO-2001 (nilai KET ketplu)", &kolom(r, "depo", h));
 
     assert!(pf.ringkas(), "itb flow: masterdc dbf");
+}
+
+// ================= skenario 5b (v3.4): TRNH versi DBF =================
+//
+// v3.4 (Fase 2 blueprint — optimasi ITB) mengubah jalur baca TRNH: CSV
+// kini STREAMING (hanya kolom terpakai) dan jalur DBF ditulis ulang jadi
+// matriks-berindeks. Uji ekuivalensi: TRNH dikirim sebagai DBF harus
+// menghasilkan byte keluaran IDENTIK dengan TRNH CSV berisi sama — baik
+// pasangan file terpisah (TRNH1 1-6 + TRNH2 7-31) maupun file tunggal
+// lengkap 31 hari (jalur fallback baca_trnh_tab).
+#[test]
+fn uji_itb_trnh_dbf() {
+    let mut pf = PassFail::new();
+    let srv = Server::spawn("itb-trnh-dbf", &[]);
+
+    println!("== ITB: TRNH .DBF (base64) — ekuivalen CSV isi sama ==");
+    // 3001: 31 hari = 5 -> Stuck 28; 3002: stock06 = 0 -> tidak stuck.
+    let stok = |p: &str| -> [Option<i64>; 31] {
+        if p == "3002" {
+            let mut s = [Some(5); 31];
+            s[5] = Some(0); // stock06 = H-1 = 0
+            s
+        } else {
+            [Some(5); 31]
+        }
+    };
+    let prdcd: Vec<(String, String)> = vec![
+        ("3001".to_string(), "LTXX".to_string()),
+        ("3002".to_string(), "LY01".to_string()),
+    ];
+    let mdc = tulis_mdc(&[
+        McVals { prdcd: "3001", desc2: "PRODUK A", lt: "A01", acost: "100", ptag: "P1", frac: "1", jtd: "5" },
+        McVals { prdcd: "3002", desc2: "PRODUK B", lt: "A02", acost: "200", ptag: "P2", frac: "2", jtd: "6" },
+    ]);
+    let ketplu = tulis_ketplu(&["3001"]);
+
+    // DBF TRNH untuk rentang stok lo..hi: PRDCD(C) LT(C) STOCKnn(N) TGLUPD(C)
+    let buat = |lo: u32, hi: u32| -> Vec<u8> {
+        let mut fields: Vec<(String, char, u8)> = vec![
+            ("PRDCD".to_string(), 'C', 8),
+            ("LT".to_string(), 'C', 6),
+        ];
+        for i in lo..=hi {
+            fields.push((format!("STOCK{:02}", i), 'N', 8));
+        }
+        fields.push(("TGLUPD".to_string(), 'C', 8));
+        let rows: Vec<Vec<String>> = prdcd
+            .iter()
+            .map(|(p, lt)| {
+                let s = stok(p);
+                let mut r: Vec<String> = vec![p.clone(), lt.clone()];
+                for i in lo..=hi {
+                    r.push(s[(i - 1) as usize].map(|x| x.to_string()).unwrap_or_default());
+                }
+                r.push("20261107".to_string());
+                r
+            })
+            .collect();
+        buat_dbf(&fields, &rows)
+    };
+
+    // --- pasangan file terpisah: CSV lawas vs DBF ---
+    let trnh1 = tulis_trnh(&prdcd, &stok, (1, 6), "20261107");
+    let trnh2 = tulis_trnh(&prdcd, &stok, (7, 31), "20261107");
+    let (code_c, jc) = proses(&srv, &trnh1, &trnh2, &mdc, &ketplu);
+    pf.cek(code_c == 200, "csv: status 200", &format!("status = {}", code_c));
+
+    let body = json!({
+        "trnh1": { "kind": "dbf", "b64": b64_str(&buat(1, 6)) },
+        "trnh2": { "kind": "dbf", "b64": b64_str(&buat(7, 31)) },
+        "masterdc": { "kind": "csv", "text": mdc },
+        "ketplu": ketplu,
+    });
+    let r = srv.jpost("itb/process", &body.to_string());
+    pf.cek(r.status == 200, "dbf: status 200", &format!("status = {}", r.status));
+    let jd = r.json();
+    pf.cek(
+        jd["result"]["mainCsv"].as_str() == jc["result"]["mainCsv"].as_str(),
+        "dbf: mainCsv IDENTIK dgn csv",
+        "beda",
+    );
+    pf.cek(
+        jd["result"]["historyCsv"].as_str() == jc["result"]["historyCsv"].as_str(),
+        "dbf: historyCsv IDENTIK dgn csv",
+        "beda",
+    );
+    pf.cek(jd["result"]["nStuck"] == jc["result"]["nStuck"], "dbf: nStuck sama", "beda");
+    pf.cek(
+        jd["result"]["infoTgl"] == jc["result"]["infoTgl"],
+        "dbf: infoTgl sama (TGLUPD dari field C DBF)",
+        "beda",
+    );
+
+    // --- file tunggal lengkap 31 hari: CSV lawas vs DBF (jalur fallback) ---
+    let trnh_penuh = tulis_trnh(&prdcd, &stok, (1, 31), "20261107");
+    let (code_p, jp) = proses(&srv, &trnh_penuh, "", &mdc, &ketplu);
+    pf.cek(code_p == 200, "csv tunggal: status 200", &format!("status = {}", code_p));
+
+    let body2 = json!({
+        "trnh1": { "kind": "dbf", "b64": b64_str(&buat(1, 31)) },
+        "trnh2": { "kind": "csv", "text": "" },
+        "masterdc": { "kind": "csv", "text": mdc },
+        "ketplu": ketplu,
+    });
+    let r2 = srv.jpost("itb/process", &body2.to_string());
+    pf.cek(r2.status == 200, "dbf tunggal: status 200", &format!("status = {}", r2.status));
+    let jd2 = r2.json();
+    pf.cek(
+        jd2["result"]["mainCsv"].as_str() == jp["result"]["mainCsv"].as_str(),
+        "dbf tunggal: mainCsv IDENTIK dgn csv tunggal",
+        "beda",
+    );
+    pf.cek(
+        jd2["result"]["historyCsv"].as_str() == jp["result"]["historyCsv"].as_str(),
+        "dbf tunggal: historyCsv IDENTIK dgn csv tunggal",
+        "beda",
+    );
+    // sanity isi: 3001 stuck 28, 3002 tidak (stock06=0)
+    let main_csv = jd2["result"]["mainCsv"].as_str().unwrap_or("");
+    let out = prdcd_utama(main_csv);
+    pf.cek(out.contains(&"3001".to_string()), "3001 ada (Stuck 28)", &format!("{:?}", out));
+    pf.cek(!out.contains(&"3002".to_string()), "3002 EXCLUDED (H-1=0)", &format!("{:?}", out));
+
+    assert!(pf.ringkas(), "itb flow: trnh dbf");
 }
 
 // ================= skenario 5 (v2.5): normalisasi PLU pencocokan depo ketplu =================

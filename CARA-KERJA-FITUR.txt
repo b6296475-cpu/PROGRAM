@@ -268,6 +268,19 @@ Tanggal proses dibaca dari kolom TGLUPD (H-1 = TGLUPD-1 ->
 stock06, H-3 = TGLUPD-3 -> stock04); bila kolom itu tidak
 ada, mapping kolom tetap berjalan.
 
+v3.4 (PERFORMA): file TRNH / MASTERDC / ketplu dibaca
+STREAMING — hanya kolom yang benar-benar dipakai mesin
+(PRDCD, LT, TGLUPD, STOCK, desc/acost/frac/ptag/jtd, PLU/KET)
+yang masuk memori; ±120 kolom lain file TRNH 155-kolom tidak
+pernah dimuat. Hasil pengukuran (dataset uji tetap 10 ribu
+produk, profil DEV sandbox — tabel 1e BLUEPRINT-STATUS):
+waktu proses ~1,8 dtk -> ~0,19 dtk (±9x lebih cepat) dan
+puncak memori 554 MB -> 36 MB (turun ±93%). HASIL TIDAK
+BERUBAH SATU BYTE pun: keluaran identik dengan versi
+sebelumnya — dijaga uji ekuivalensi TRNH-CSV-vs-DBF baru
+(v3.4) + fixture golden pada setiap rilis. Perilaku, format
+file, dan tampilan fitur sama persis seperti sebelumnya.
+
 Hasil (tersimpan otomatis, v2.5, dan bisa diunduh CSV):
 - Item Tidak Bergerak.csv - laporan utama 12 kolom: prdcd,
   desc, frac, acost, ptag, stock06, stock04, gross, kriteria,
