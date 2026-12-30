@@ -189,6 +189,7 @@ jobs:
             Write-Host "dist/ tidak berubah - tidak ada yang dikomit"
           } else {
             git commit -m "dist: paket pembaruan ${{ steps.ver.outputs.ver }} [ci skip]"
-            git push
+            # checkout pada TAG = detached HEAD — dorong eksplisit ke main
+            git push origin HEAD:main
             Write-Host "dist/ dikomit ke repo"
           }
