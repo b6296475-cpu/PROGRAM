@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.16">
+<meta name="npb-version" content="v3.17">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3162,6 +3162,12 @@ body .npbModal button.npbPrim:hover:not(:disabled){transform:translateY(-1px)}
     <div class="status" id="hcStatus">Memuat kesehatan aplikasi&hellip;</div>
     <div class="tablewrap" style="max-height:240px"><table><thead><tr><th>Indikator</th><th>Nilai</th></tr></thead><tbody id="hcBody"><tr><td colspan="2">Belum dimuat.</td></tr></tbody></table></div>
     <div class="cpRow"><button class="cpBtn" onclick="hcMuat(true)" title="Baca ulang indikator kesehatan SEKARANG (server, RAM/CPU proses, permintaan, antrean berat, disk, backup).">MUAT ULANG</button><span class="cpStat dim">server lokal &middot; RAM/CPU proses &middot; permintaan aktif/total/gagal &middot; antrean pekerjaan berat &middot; ruang disk &middot; backup terakhir</span></div>
+   </div>
+   <div class="cpPanel" style="margin-top:14px">
+    <div class="cpTitle">DIAGNOSTIK (DIAGNOSTIC CENTER) <span class="cpStat dim" id="dgTag"></span></div>
+    <div class="status" id="dgStatus">Memuat diagnostik&hellip;</div>
+    <div class="tablewrap" style="max-height:260px"><table><thead><tr><th>Item</th><th>Nilai</th></tr></thead><tbody id="dgBody"><tr><td colspan="2">Belum dimuat.</td></tr></tbody></table></div>
+    <div class="cpRow"><button class="cpBtn" onclick="dgMuat(true)" title="Baca ulang diagnostik SEKARANG: statistik modul (durasi proses), galat terbaru, izin folder data, koneksi pembaruan.">MUAT ULANG</button><button class="cpBtn" onclick="dgEkspor()" title="Unduh laporan diagnostik lengkap sebagai file teks (KHUSUS ADMIN; rahasia/token otomatis disaring dari laporan).">UNDUH LAPORAN DIAGNOSTIK</button><span class="cpStat dim">durasi proses modul &middot; galat terbaru &middot; izin folder &middot; koneksi &middot; unduh laporan (admin)</span></div>
    </div>
   </div>
  </section>
@@ -11635,6 +11641,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }).join("") : '<tr><td colspan="6">Belum ada upload.</td></tr>';
     bhMuat();
     hcMuat();
+    dgMuat();
   }
   window.sumberRender = function () { return sumberRender(); };
 
@@ -11729,6 +11736,67 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }
   }
   window.hcMuat = hcMuat;
+
+  /* v3.17: DIAGNOSTIC CENTER (blueprint Fase 5 §3.6) — durasi proses
+     per modul, galat terbaru, tes izin folder data, status koneksi
+     pembaruan; tombol UNDUH LAPORAN (khusus admin) menghasilkan file
+     teks lengkas yang rahasianya sudah disaring backend. */
+  var dgLast = 0;
+  async function dgMuat(force) {
+    var el = $("dgStatus"), tag = $("dgTag"), tb = $("dgBody");
+    if (!el) return;
+    if (!force && Date.now() - dgLast < 60000) return;
+    dgLast = Date.now();
+    el.textContent = "Memuat diagnostik...";
+    try {
+      var r = await pj("diagnostic", {});
+      var baris = [];
+      var mods = r.modul || {};
+      var nModul = 0, totMs = 0;
+      for (var k in mods) { if (Object.prototype.hasOwnProperty.call(mods, k)) { nModul++; totMs += (mods[k].totalMs || 0); } }
+      baris.push(["Proses modul", nModul ? nModul + " modul \u2014 total " + fmtDur(totMs) : "belum ada proses modul sejak menyala"]);
+      for (var k2 in mods) {
+        if (!Object.prototype.hasOwnProperty.call(mods, k2)) continue;
+        var m = mods[k2];
+        baris.push(["\u00b7 " + k2, m.n + " proses \u00b7 total " + fmtDur(m.totalMs || 0) + " \u00b7 terakhir " + fmtDur(m.lastMs || 0)]);
+      }
+      var g = r.galat || [];
+      baris.push(["Galat terbaru", g.length ? g.length + " (dari " + (r.jumlahGalat || 0) + " total) \u2014 terakhir: " + (g.length ? escS(g[g.length - 1].pesan || "").substring(0, 80) : "") : "tidak ada galat tercatat"]);
+      baris.push(["Izin folder data", r.folder && r.folder.ada ? (r.folder.nama || "?") + " \u2014 " + (r.folder.izin === "ok" ? "TULIS OK" : r.folder.izin) : "folder data belum dipilih"]);
+      baris.push(["Koneksi pembaruan (GitHub)", r.koneksi ? r.koneksi.github : "tidak diketahui"]);
+      el.textContent = "Ringkasan diagnostik terkini (rincian lengkap: unduh laporan).";
+      if (tag) tag.textContent = "OK";
+      if (tb) tb.innerHTML = baris.map(function (b) {
+        return "<tr><td>" + escS(b[0]) + "</td><td style=\"word-break:break-all\">" + b[1] + "</td></tr>";
+      }).join("");
+    } catch (e) {
+      el.textContent = "Diagnostik tidak terbaca (" + errMsg(e) + ").";
+      if (tag) tag.textContent = "";
+    }
+  }
+  window.dgMuat = dgMuat;
+  async function dgEkspor() {
+    var el = $("dgStatus");
+    try {
+      var rep = await post("diagnostic/export", {});
+      if (rep.status === 403) {
+        if (el) el.textContent = "Unduh laporan HANYA untuk ADMIN \u2014 masuk sebagai admin lalu ulangi.";
+        return;
+      }
+      if (!rep.ok) throw new Error("HTTP " + rep.status);
+      var blob = await rep.blob();
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "diagnostik-npb-" + new Date().toISOString().replace(/[:.]/g, "-").substring(0, 19) + ".txt";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      if (el) el.textContent = "Laporan diagnostik terunduh (rahasia sudah disaring otomatis).";
+    } catch (e) {
+      if (el) el.textContent = "Gagal mengunduh laporan (" + errMsg(e) + ").";
+    }
+  }
+  window.dgEkspor = dgEkspor;
 
   /* ---------- pemilih file untuk slot (satu input dipakai bergantian) ---------- */
   window.sumberPick = function (key) {

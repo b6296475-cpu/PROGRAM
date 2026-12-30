@@ -477,3 +477,17 @@ pekerjaan hapus cache. Tombol MUAT ULANG membaca ulang datanya
 (otomatis juga setiap panel dibuka, paling banter 1x per menit).
 Angka RAM/CPU adalah KONDISI SEJENAK aplikasi - berguna saat
 melaporkan masalah ("aplikasi lambat", "kenapa memakan memori").
+
+18. DIAGNOSTIK / DIAGNOSTIC CENTER (v3.17)
+-------------------------------------------
+Panel "DIAGNOSTIK (DIAGNOSTIC CENTER)" di tab SUMBER (di bawah
+KESEHATAN APLIKASI): durasi proses per modul (KKSO, DPD DOUBLE,
+EXPDATE, ITEM TIDAK BERGERAK, LINE00, PERUBAHAN - jumlah/total/
+terakhir sejak aplikasi menyala), daftar galat terbaru dari log,
+hasil TES izin tulis folder data, dan status koneksi pembaruan
+(GitHub).
+Tombol UNDUH LAPORAN DIAGNOSTIK (KHUSUS ADMIN) menyimpan laporan
+teks lengkap: versi, permintaan, statistik modul, folder+disk,
+backup, koneksi, galat, dan ekor log. Rahasia (sandi/token sesi/
+token bot) OTOMATIS DISARING dari laporan - aman dilampirkan saat
+minta bantuan.

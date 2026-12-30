@@ -21,6 +21,19 @@
 
 use super::*;
 
+/// v3.17: ruang disk drive patokan folder data (fallback folder aplikasi)
+/// — dibagi ke ekspor diagnostik (modul saudara).
+pub(in crate::api) fn disk_bebas_total_patokan(state: &AppState) -> Option<serde_json::Value> {
+    let patokan = state
+        .roots
+        .lock()
+        .unwrap()
+        .get("main")
+        .cloned()
+        .unwrap_or_else(|| state.app_dir.clone());
+    disk_bebas_total(&patokan)
+}
+
 /// POST /api/health — agregasi seluruh indikator Health Center.
 pub(super) fn api_health(state: &AppState, _body: &[u8]) -> Reply {
     let kini = crate::timefmt::now_ms();

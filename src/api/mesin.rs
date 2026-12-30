@@ -4,6 +4,17 @@
 // uji regresi penuh 29 suite).
 use super::*;
 
+/// v3.17 (blueprint Fase 5 §3.6 Diagnostic Center — "durasi proses per
+/// modul"): bungkus satu proses mesin dengan pengukuran durasi; hasil
+/// masuk AppState.diag (jumlah/total/terakhir per modul) dan tampil di
+/// /api/diagnostic. Statistik TIDAK mengubah jalur proses sedikit pun.
+pub(super) fn ukur_modul(state: &AppState, nama: &str, f: impl FnOnce() -> Reply) -> Reply {
+    let t0 = std::time::Instant::now();
+    let r = f();
+    state.catat_modul(nama, t0.elapsed().as_millis() as u64);
+    r
+}
+
 /// POST /api/convert/line00 — mesin CONVERT LINE00 native (v1.77).
 /// Menerima teks CSV input + tanggal, memproses 14 langkah di Rust, lalu
 /// menulis hasil (BOM UTF-8 + CRLF) langsung ke folder data utama.

@@ -1,5 +1,13 @@
 [package]
 name = "bli"
+# v3.17: BLUEPRINT Fase 5 §3.6 batch-2 — DIAGNOSTIC CENTER (batch
+# terakhir blueprint): POST /api/diagnostic (statistik durasi modul
+# mesin via pembungkus ukur_modul, galat terbaru dari log, tes izin
+# folder data, koneksi pembaruan best-effort) + POST
+# /api/diagnostic/export HANYA ADMIN (laporan teks + Content-Disposition;
+# saring rahasia mekanis: heks>=32, token Telegram, nilai field
+# password/session/sandi — src/api/diagnostik.rs) + panel DIAGNOSTIK
+# frontend dengan tombol unduh laporan.
 # v3.16: BLUEPRINT Fase 5 §3.6 batch-1 — HEALTH CENTER: POST /api/health
 # (baca-saja; src/api/kesehatan.rs) — versi + waktu aktif, RAM/CPU proses
 # (best-effort per platform: /proc Linux, Win32 API Windows), permintaan
@@ -45,7 +53,7 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-version = "3.16.0"
+version = "3.17.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

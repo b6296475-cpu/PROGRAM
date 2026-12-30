@@ -3,7 +3,7 @@
 
 use crate::paths::ApiError;
 use crate::update;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -145,11 +145,48 @@ pub struct AppState {
     /// v3.16 (blueprint Fase 5 §3.6 Health Center): waktu server ini
     /// menyala (epoch ms) — dasar "waktu aktif".
     pub mulai_ms: u64,
+    /// v3.17 (blueprint Fase 5 §3.6 Diagnostic Center): durasi proses
+    /// per modul mesin — dicatat pembungkus ukur_modul (router api).
+    pub diag: Mutex<BTreeMap<String, ModulDiag>>,
     /// v3.16: statistik permintaan HTTP (aktif = sedang diproses,
     /// total = semua, gagal = balasan status >= 500).
     pub req: ReqStat,
     #[cfg(windows)]
     pub proxy: Mutex<Option<LoopProxy>>,
+}
+
+/// v3.17 (Fase 5 §3.6 Diagnostic Center): statistik satu modul mesin —
+/// jumlah proses, total & durasi terakhir, waktu proses terakhir.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ModulDiag {
+    pub n: u64,
+    pub total_ms: u64,
+    pub last_ms: u64,
+    pub last_at: u64,
+}
+
+impl AppState {
+    /// v3.17: catat satu proses modul selesai (dipanggil pembungkus
+    /// ukur_modul di router api untuk kkso/dpddup/expdate/itb/line00/
+    /// perubahan).
+    pub fn catat_modul(&self, nama: &str, ms: u64) {
+        let mut d = self.diag.lock().unwrap();
+        let e = d.entry(nama.to_string()).or_default();
+        e.n += 1;
+        e.total_ms = e.total_ms.saturating_add(ms);
+        e.last_ms = ms;
+        e.last_at = crate::timefmt::now_ms();
+    }
+
+    /// Salinan statistik modul (urut nama) untuk /api/diagnostic.
+    pub fn snapshot_modul(&self) -> Vec<(String, ModulDiag)> {
+        self.diag
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect()
+    }
 }
 
 /// v3.16 (Fase 5 §3.6): penghitung permintaan Health Center — atomik,
@@ -206,6 +243,7 @@ impl AppState {
             cache_job: Mutex::new(crate::cache::CacheJob::idle()),
             auth: Mutex::new(crate::auth::AuthState::default()),
             mulai_ms: crate::timefmt::now_ms(),
+            diag: Mutex::new(BTreeMap::new()),
             req: ReqStat::default(),
             #[cfg(windows)]
             proxy: Mutex::new(None),

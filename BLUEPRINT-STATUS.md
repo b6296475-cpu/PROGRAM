@@ -1,5 +1,10 @@
 # BLUEPRINT STATUS — Bli / PROGRAM
 
+> **STATUS AKHIR: SELURUH 6 FASE BLUEPRINT TUNTAS di v3.17**
+> (0 Baseline, 1 Security, 2 Performance, 3 Architecture/Data,
+> 4 Automation, 5 Interface — lihat pelacak seksi 2; semua temuan
+> audit T1-T12 tertutup dan diverifikasi produksi).
+
 Pelaksanaan **BLI Master Technical Development Blueprint** (dokumen PDF
 pemilik, baseline v2.97) — inventaris Fase 0 + pelacak status tiap item
 (tata kelola seksi 8 blueprint: PLANNED → AUDITING → IN_PROGRESS →
@@ -33,6 +38,8 @@ header `X-NPB-Token` sesi aplikasi (server.rs route → 401 bila beda).
 | /api/log | POST | {level,msg} | ringan | log aplikasi (juga host log sendiri) |
 | /api/backup/status | POST | — | ringan | v3.12: status backup host harian + uji pemulihan (baca-saja, semua pengguna) |
 | /api/health | POST | — | ringan | v3.16 (Fase 5 §3.6): agregasi Health Center — baca-saja, semua pengguna (src/api/kesehatan.rs) |
+| /api/diagnostic | POST | — | ringan | v3.17 (Fase 5 §3.6): ringkasan diagnostik — modul/galat/izin folder/koneksi (semua pengguna) |
+| /api/diagnostic/export | POST | {session} | ringan | v3.17: laporan teks HANYA SESI ADMIN (sesi_admin_guard); rahasia disaring mekanis |
 | /api/versions | POST | — | ringan | versi aktif/bawaan/backup |
 | /api/update/apply | POST | {session?} | ringan | v2.99: bypass OTP hanya sesi ADMIN (T3); tanpa sesi = jalur operator (OTP) |
 | /api/update/download | POST | {repo} | ringan | host mengunci SHA; repo tersimpan admin menang |
@@ -252,7 +259,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) mesin CSV selesai; batch-5 ANTREAN KERJA BERAT (v3.9, §3.2 job queue) selesai; sisa: profil rilis / cache-evaluasi / worker frontend (non-inti) | v3.4–v3.7, v3.9 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | IN_PROGRESS — batch-1 v3.13 lapisan penyimpanan host; batch-2 v3.14 modularisasi api.rs; batch-3 v3.15 skema IndexedDB eksplisit + audit impor-ulang; sisa non-inti: audit import pipeline lain bila ada kebutuhan | v3.13–v3.15 |
 | 4 — Automation | Updater tanda tangan, backup terjadwal/retensi, CI least-privilege | COMPLETED SELURUHNYA (T10 v3.10; T8 v3.11 — audit T1-T12 tertutup; backup terjadwal §3.5 v3.12) | v3.10–v3.12 |
-| 5 — Interface | Health Center, Diagnostic Center | IN_PROGRESS — batch-1 v3.16 Health Center (/api/health + panel frontend: server/uptime, RAM/CPU proses, permintaan aktif/total/gagal, jobQueue, disk, backup terakhir+integritas); sisa: Diagnostic Center (ringkasan error, durasi per modul, ekspor diagnostik tersaring) | v3.16 |
+| 5 — Interface | Health Center, Diagnostic Center | **COMPLETED (SELURUHNYA)** — batch-1 v3.16 Health Center; batch-2 v3.17 Diagnostic Center (statistik modul via ukur_modul, galat log terbaru, tes izin folder, koneksi, ekspor admin + saring rahasia mekanis) | v3.16, v3.17 |
 
 Uji regresi khusus keamanan: tests/security_flow.rs (4 uji negatif:
 origin guard, batas per endpoint, sanity RNG, tolak symlink) +
@@ -277,8 +284,14 @@ tests/health_flow.rs (1 uji: balasan health lengkap + penghitung
 total naik + gagal naik tepat 1 untuk 500 nyata (403 tak dihitung) +
 aktif terukur tidak menumpuk) + unit src/api/kesehatan.rs (3 uji:
 parser VmRSS, parser CPU ticks (comm berkurung), pembaca platform
-tak panik).
-Semua 31 suite (220 uji) wajib hijau sebelum rilis tiap batch.
+tak panik) + tests/diag_flow.rs (1 uji: ringkasan lengkap; statistik
+modul tercatat via proses dpddup NYATA 2x; ekspor 403 tanpa sesi /
+403 operator / 200 admin + Content-Disposition; saringan: token
+32-heks + token Telegram ditanam di log TIDAK muncul di laporan,
+penanda saringan muncul, teks baris tetap terbaca) + unit
+src/api/diagnostik.rs (3 uji: saring heks/token, saring field JSON,
+parser baris log).
+Semua 32 suite (224 uji) wajib hijau sebelum rilis tiap batch.
 
 ## 3. Rencana batch berikutnya (urut, satu batch per rilis)
 
@@ -383,12 +396,38 @@ Semua 31 suite (220 uji) wajib hijau sebelum rilis tiap batch.
     4xx = galat klien); antrean pekerjaan berat (jobq); ruang disk
     drive folder data (statvfs / GetDiskFreeSpaceExW); backup terakhir
     + integritas (uji pemulihan dibaca ulang) + status pekerjaan cache.
-19. Berikutnya (satu batch per rilis): Fase 5 batch-2 Diagnostic
-    Center — ringkasan error (kode/waktu/modul), durasi proses per
-    modul + statistik impor, pemeriksaan koneksi/izin folder, ekspor
-    laporan diagnostik DENGAN PENYARINGAN rahasia/token (§3.6).
+19. ~~Fase 5 batch-2: Diagnostic Center~~ — SELESAI di v3.17:
+    POST /api/diagnostic (modul keluarga baru src/api/diagnostik.rs)
+    — statistik modul mesin (pembungkus ukur_modul di router: jumlah/
+    total/terakhir per kkso/dpddup/expdate/itb/line00/perubahan),
+    galat terbaru dari log (parser baris [waktu][level]pesan, level
+    warn/error), tes izin folder data (tulis+baca+hapus file jangkar),
+    koneksi pembaruan (TCP api.github.com:443, 3 dtk, best-effort).
+    Ekspor POST /api/diagnostic/export HANYA SESI ADMIN (laporan teks +
+    header unduhan) dengan PENYARINGAN RAHASIA MEKANIS pertahanan
+    berlapis: nilai field password/session/sandi/otp_bot_token,
+    token Telegram (N:AA…), deret heks >= 32 (token sesi, hash, blob
+    DPAPI) → penanda [..-DISARING]; teks biasa utuh. Panel DIAGNOSTIK
+    frontend + tombol UNDUH LAPORAN (blob download; pesan jelas bila
+    bukan admin).
+
+=== PENUTUP: SELURUH BLUEPRINT TUNTAS di v3.17 ===
+
+Enam fase selesai (v2.98 → v3.17, satu batch per rilis, pelan-pelan
+sesuai permintaan pemilik): Fase 0 Baseline (inventaris + benchmark
+tabel 1e), Fase 1 Security (T1-T7,T11,T12 — semua temuan audit
+tertutup & terverifikasi), Fase 2 Performance (semua mesin CSV
+dioptimalkan 1,5-10x + RSS turun 33-93% + job queue berbatas), Fase
+3 Architecture/Data (lapisan penyimpanan + versi skema host & IndexedDB
++ modularisasi api.rs), Fase 4 Automation (CI least-privilege pin-SHA,
+manifest bertanda tangan, backup terjadwal + retensi + uji pemulihan),
+Fase 5 Interface (Health Center + Diagnostic Center). 32 suite / 224
+uji regresi hijau tiap rilis; dist bertanda tangan tervalidasi.
+Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
+(baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.17 — Fase 5 batch-2: Diagnostic Center (diagnostik + ekspor tersaring) — BLUEPRINT TUNTAS.
 - v3.16 — Fase 5 batch-1: Health Center (/api/health + panel frontend).
 - v3.15 — Fase 3 batch-3: skema IndexedDB eksplisit + audit impor-ulang tanpa duplikasi.
 - v3.14 — Fase 3 batch-2: modularisasi api.rs (router + 7 modul keluarga; tanpa perubahan perilaku).

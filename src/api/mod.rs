@@ -39,6 +39,7 @@ use std::time::UNIX_EPOCH;
 mod berkas;
 mod cache;
 mod deteksi;
+mod diagnostik;
 mod kesehatan;
 mod mesin;
 mod otp;
@@ -239,6 +240,11 @@ pub fn handle_api(
         // v3.16 (blueprint Fase 5 §3.6 Health Center): agregasi kesehatan
         // aplikasi — baca-saja, semua pengguna (lihat src/api/kesehatan.rs).
         ("POST", "/api/health") => kesehatan::api_health(state, body),
+        // v3.17 (blueprint Fase 5 §3.6 Diagnostic Center): ringkasan
+        // diagnostik (semua pengguna) + ekspor laporan HANYA ADMIN
+        // (memuat ekor log — disaring rahasianya; src/api/diagnostik.rs).
+        ("POST", "/api/diagnostic") => diagnostik::api_diagnostic(state, body),
+        ("POST", "/api/diagnostic/export") => diagnostik::api_diagnostic_export(state, body),
         ("POST", "/api/versions") => {
             let v = update::versions_info(state);
             // v3.9 (Fase 2 §3.2): statistik kolam pekerjaan berat —
@@ -293,15 +299,15 @@ pub fn handle_api(
         ("POST", "/api/cache/progress") => api_cache_progress(state, body),
         ("POST", "/api/rollback") => api_rollback(state, body),
         ("POST", "/api/restart") => api_restart(state),
-        ("POST", "/api/convert/line00") => api_convert_line00(state, body),
-        ("POST", "/api/convert/perubahan") => api_convert_perubahan(state, body),
-        ("POST", "/api/kkso/process") => api_kkso_process(state, body),
-        ("POST", "/api/dpddup/process") => api_dpddup_process(state, body),
-        ("POST", "/api/expdate/process") => api_expdate_process(state, body),
+        ("POST", "/api/convert/line00") => ukur_modul(state, "line00", || api_convert_line00(state, body)),
+        ("POST", "/api/convert/perubahan") => ukur_modul(state, "perubahan", || api_convert_perubahan(state, body)),
+        ("POST", "/api/kkso/process") => ukur_modul(state, "kkso", || api_kkso_process(state, body)),
+        ("POST", "/api/dpddup/process") => ukur_modul(state, "dpddup", || api_dpddup_process(state, body)),
+        ("POST", "/api/expdate/process") => ukur_modul(state, "expdate", || api_expdate_process(state, body)),
         // v1.90: mesin native ITEM TIDAK BERGERAK (port Python
         // item_tidak_bergerak.py) — input file dikirim halaman sebagai
         // {kind:"csv",text}|{kind:"dbf",b64} (pola kkso/expdate).
-        ("POST", "/api/itb/process") => api_itb_process(state, body),
+        ("POST", "/api/itb/process") => ukur_modul(state, "itb", || api_itb_process(state, body)),
         _ => Reply::Json(404, json!({ "error": "Endpoint tidak dikenal", "code": "UnknownError" })),
     }
 }
