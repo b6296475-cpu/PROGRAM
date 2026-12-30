@@ -43,6 +43,14 @@ pub fn io_err(e: std::io::Error, ctx: &str) -> ApiError {
         std::io::ErrorKind::PermissionDenied => {
             ApiError::security(format!("{}: tidak punya izin", ctx))
         }
+        // v3.17.1 (audit): parameter permintaan yang tidak sah (path
+        // memuat NUL, nama file terlalu panjang, dsb.) adalah SALAH
+        // INPUT KLIEN — balas 400 rapi, bukan "Kesalahan internal" 500
+        // (dulu: NUL di path lolos sanitasi lalu fs menolaknya dan
+        // dijawab 500 — ditemukan probe audit).
+        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidFilename => {
+            ApiError::bad_request(format!("{}: jalur/nama file tidak sah ({})", ctx, e))
+        }
         _ => ApiError::internal(format!("{}: {}", ctx, e)),
     }
 }
@@ -53,6 +61,14 @@ pub fn io_err(e: std::io::Error, ctx: &str) -> ApiError {
 /// - `..` dan `:` ditolak (keamanan)
 /// - hasil: jalur relatif bersih (boleh kosong = root itu sendiri)
 pub fn sanitize_rel_path(raw: &str) -> Result<PathBuf, ApiError> {
+    // v3.17.1 (audit): NUL byte TIDAK SAH di path Windows maupun Linux —
+    // tolak di gerbang. Sebelumnya lolos sanitasi dan baru ditolak std::fs
+    // dengan error InvalidInput yang dijawab 500 "Kesalahan internal".
+    if raw.contains('\0') {
+        return Err(ApiError::bad_request(
+            "Jalur tidak boleh mengandung karakter NUL".to_string(),
+        ));
+    }
     let normalized = raw.replace('\\', "/");
     if normalized.contains(':') {
         return Err(ApiError::security(format!(
@@ -153,6 +169,9 @@ mod tests {
 
     #[test]
     fn test_sanitize_rejected() {
+        // v3.17.1 (audit): NUL byte ditolak di gerbang (dulu 500 di fs/*)
+        assert!(s("a\u{0}b").is_err());
+        assert!(s("folder/a\u{0}").is_err());
         assert!(s("../x").is_err());
         assert!(s("a/../x").is_err());
         assert!(s("a/..").is_err());

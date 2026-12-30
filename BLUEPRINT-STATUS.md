@@ -291,7 +291,13 @@ modul tercatat via proses dpddup NYATA 2x; ekspor 403 tanpa sesi /
 penanda saringan muncul, teks baris tetap terbaca) + unit
 src/api/diagnostik.rs (3 uji: saring heks/token, saring field JSON,
 parser baris log).
-Semua 32 suite (224 uji) wajib hijau sebelum rilis tiap batch.
+Semua 33 suite (225 uji) wajib hijau sebelum rilis tiap batch.
+Uji audit input-jahat permanen: tests/audit_flow.rs (v3.17.1 — 25
+probe: JSON rusak/null/array, tipe salah, NUL byte di path, nama file
+300 karakter, username 5000 karakter, body 100KB di endpoint ringan,
+endpoint tak dikenal — semuanya wajib dijawab rapi 200/4xx, bukan
+500 "Kesalahan internal"; asal: audit menyeluruh menemukan NUL di
+path fs/read dijawab 500 — diperbaiki di gerbang sanitize_rel_path).
 
 ## 3. Rencana batch berikutnya (urut, satu batch per rilis)
 
@@ -427,6 +433,10 @@ Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
 (baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.17.1 — AUDIT menyeluruh pasca-blueprint: 225 uji + probe input
+  jahat; celah NUL-byte fs/* ditutup (500 → 400); io_err InvalidInput/
+  InvalidFilename → 400 (nama file terlalu panjang); 25 probe jadi
+  uji regresi permanen audit_flow.rs; clippy bersih dari error.
 - v3.17 — Fase 5 batch-2: Diagnostic Center (diagnostik + ekspor tersaring) — BLUEPRINT TUNTAS.
 - v3.16 — Fase 5 batch-1: Health Center (/api/health + panel frontend).
 - v3.15 — Fase 3 batch-3: skema IndexedDB eksplisit + audit impor-ulang tanpa duplikasi.

@@ -1,5 +1,11 @@
 [package]
 name = "bli"
+# v3.17.1 (AUDIT): tutup celah NUL-byte di jalur fs/* (dulu dijawab
+# 500 "Kesalahan internal", kini 400 di gerbang sanitize_rel_path) +
+# io_err memetakan InvalidInput/InvalidFilename (mis. nama file
+# terlalu panjang) ke 400 rapi; uji regresi audit_flow.rs menembak
+# 25 input jahat dan menjaga kelas celah ini tidak kembali.
+#
 # v3.17: BLUEPRINT Fase 5 §3.6 batch-2 — DIAGNOSTIC CENTER (batch
 # terakhir blueprint): POST /api/diagnostic (statistik durasi modul
 # mesin via pembungkus ukur_modul, galat terbaru dari log, tes izin
@@ -53,7 +59,7 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-version = "3.17.0"
+version = "3.17.1"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
