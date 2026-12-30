@@ -195,8 +195,9 @@ fn uji_sesi_rate_limit_login() {
 
 /// v3.01 (blueprint T6): MIGRASI ARGON2ID TRANSPARAN lewat API nyata —
 /// login pertama menurunkan rekaman bayangan (sesi-sandi.json milik
-/// server uji ini), login kedua tetap sah (jalur argon2id), dan sandi
-/// salah tetap ditolak.
+/// server uji ini), login kedua tetap sah (jalur argon2id), sandi salah
+/// tetap ditolak, dan v3.8 (T12): hash lawas s/h DIHAPUS dari file akun
+/// sesudah migrasi (permukaan brute-force offline hilang).
 #[test]
 fn uji_sandi_argon2id_migrasi() {
     let mut pf = PassFail::new();
@@ -242,6 +243,54 @@ fn uji_sandi_argon2id_migrasi() {
         r.status == 403 && r.text().contains("Nama pengguna atau kata sandi salah."),
         "sandi salah ditolak",
         &format!("sandi salah: {} {}", r.status, r.text()),
+    );
+
+    println!("== D. v3.8 (T12): hash lawas dihapus dari file akun sesudah migrasi ==");
+    let akun: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&srv.akun_path).unwrap_or_default())
+            .unwrap_or(serde_json::Value::Null);
+    let cari = |nama: &str| -> serde_json::Value {
+        akun["users"]
+            .as_array()
+            .and_then(|a| a.iter().find(|r| r["u"].as_str() == Some(nama)).cloned())
+            .unwrap_or(serde_json::Value::Null)
+    };
+    let admin = cari("adminuji");
+    pf.cek(
+        admin["s"].as_str() == Some("") && admin["h"].as_str() == Some(""),
+        "s/h adminuji KOSONG di file akun (hash lawas terhapus)",
+        &format!("s/h adminuji masih ada: {}", admin),
+    );
+    pf.cek(
+        admin["u"].as_str() == Some("adminuji") && admin["r"].as_str() == Some("admin"),
+        "rekaman adminuji tetap utuh (u/n/r)",
+        &format!("rekaman rusak: {}", admin),
+    );
+    // operator BELUM pernah login -> hash-nya MASIH ada (belum migrasi)
+    let op = cari("operatoruji");
+    pf.cek(
+        op["h"].as_str().map(|h| !h.is_empty()).unwrap_or(false),
+        "operatoruji belum migrasi — hashnya masih utuh",
+        &format!("operatoruji ikut tersapu? {}", op),
+    );
+    // ...login operator -> migrasi + hapus juga
+    let r = srv.jpost("auth/login", r#"{"username":"operatoruji","password":"sandi-op-uji"}"#);
+    pf.cek(
+        r.status == 200,
+        "login operatoruji ok (migrasi berjalan)",
+        &format!("login operatoruji: {} {}", r.status, r.text()),
+    );
+    let akun: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&srv.akun_path).unwrap_or_default())
+            .unwrap_or(serde_json::Value::Null);
+    let op2 = akun["users"]
+        .as_array()
+        .and_then(|a| a.iter().find(|r| r["u"].as_str() == Some("operatoruji")).cloned())
+        .unwrap_or(serde_json::Value::Null);
+    pf.cek(
+        op2["h"].as_str() == Some(""),
+        "s/h operatoruji ikut terhapus setelah loginnya",
+        &format!("operatoruji masih berhash: {}", op2),
     );
 
     srv.henti();

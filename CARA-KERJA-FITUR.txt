@@ -353,6 +353,21 @@ LAIN-LAIN (BUKAN FITUR PROSES)
 ------------------------------
 - PEMBARUAN APLIKASI (tombol NPB NYELL / versi): cek, unduh,
   pasang, dan rollback - lihat file CARA-PAKAI.txt.
+- v3.8 - LOGIN DIVERIFIKASI MESIN APLIKASI (backend): tombol MASUK
+  mengirim nama pengguna + sandi ke mesin aplikasi (Rust) dan
+  putusan sah/tidak murni dari situ - halaman tidak lagi memeriksa
+  sandi sendiri. Karena mesin yang memeriksa memakai penyimpanan
+  Argon2id (memory-hard), kolom sandi lama di file
+  akun\pengguna.json DIHAPUS otomatis setelah tiap pengguna
+  berhasil masuk sekali (ganti sandi / tambah pengguna menulis
+  yang baru lalu ikut terhapus setelah login berikutnya) - file
+  akun di folder data tidak lagi bisa dipakai untuk menebak
+  sandi secara offline. Perilaku login dari sisi pengguna TIDAK
+  berubah (nama pengguna, sandi, kunci 5x/30 dtk, wajib-ganti
+  sandi, semua sama). CATATAN: bila file akun\sesi-sandi.json di
+  folder data hilang/dirusak untuk pengguna yang sudah migrasi,
+  masuk tidak bisa dan sandinya perlu di-RESET (tombol admin /
+  akun bawaan npb yang tidak terpengaruh).
 - v3.3 - ROLLBACK BUTUH LOGIN (peran apa pun): tombol "kembali ke
   cadangan" kini hanya jalan setelah MASUK (operator ATAU admin -
   keduanya sah, karena memulihkan versi tidak boleh tergantung

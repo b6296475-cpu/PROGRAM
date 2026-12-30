@@ -1691,6 +1691,21 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    Kata sandi disimpan sebagai SHA-256 ber-iterasi (3000x) + salt acak;
    layar login tidak pernah menampilkan kata sandi apa pun.
    Sesi di sessionStorage: aplikasi ditutup-buka = login lagi.
+
+   v3.8 (blueprint T12 — PENUTUP KEAMANAN SANDI):
+   - Login SEPENUHNYA DIDELEGASIKAN ke /api/auth/login backend: frontend
+     tidak lagi memverifikasi sandi sendiri (rantai sha256 lokal dihapus),
+     putusan sah/tidak murni miliki backend (Argon2id, lihat auth.rs).
+   - Akibatnya backend bisa MENGHAPUS kolom s/h lawas dari akun\
+     pengguna.json sesudah migrasi Argon2id selesai — permukaan
+     brute-force offline pada file akun ditutup. Ganti sandi / tambah
+     pengguna menulis hash baru; login berikutnya bermigrasi ulang
+     otomatis (fp beda -> jalur lawas -> turunkan ulang -> hapus lagi).
+   - Dialog GANTI SANDI memverifikasi "sandi saat ini" lewat backend
+     (hash lokal tak lagi tersedia) dan memigrasikan sandi baru SEGERA
+     setelah diganti.
+   - hashPw/makeSalt tetap dipakai untuk MENULIS rekaman baru (ganti
+     sandi/tambah pengguna) — bukan lagi untuk memverifikasi.
    ======================================================================== */
 (function () {
   "use strict";
@@ -2380,36 +2395,55 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       loginBusy = false;
       if (mb) { mb.textContent = "MASUK"; mb.disabled = !!(window.__npbFolderNeeded && window.__npbFolderNeeded()); }
       uEl.value = u;
-      var user = findUser(u);
-      if (user && user.h === hashPw(user.s, p)) {
-        loginOk(user);
-        /* v2.99 (blueprint T3): SESI BACKEND — setelah login frontend sah,
-           minta sesi ke backend (verifikasi kredensial di atas penyimpanan
-           akun yang sama) supaya aksi ADMIN (update/apply, repo-set,
-           otp/config, cache/*, rollback) diizinkan berdasarkan sesi,
-           bukan role JSON. Tidak memblokir login bila backend menolak —
-           aksi admin akan menampilkan pesan 403 AdminOnly yang jelas. */
-        window.__npbSesiBackend = "";
-        try {
-          pj("auth/login", { username: u, password: p }).then(function (r) {
-            if (r && r.session) window.__npbSesiBackend = r.session;
-          }).catch(function (e) {
-            try { audit("warn", "SESI BACKEND gagal: " + (e && e.message ? e.message : e) + " — aksi admin akan ditolak sampai masuk ulang."); } catch (eA) {}
-          });
-        } catch (eSesi) {}
-        return;
-      }
-      fails++;
-      audit("warn", "LOGIN GAGAL: " + u + (user ? " (sandi salah)" : " (user tidak ada)") + (akunReadErr ? " [folder akun: " + akunReadErr + "]" : (synced ? "" : " [folder akun belum terbaca]")));
-      if (fails >= 5) {
-        lockUntil = Date.now() + 30000; fails = 0;
-        showErr("npbLErr", "Terlalu banyak percobaan gagal. Tunggu 30 detik lalu coba lagi.");
-      } else {
-        showErr("npbLErr", "Nama pengguna atau kata sandi salah. (" + fails + "/5)" +
-          ((akunReadErr || !synced) ? " Folder data belum terbaca" + (akunReadErr ? " (" + akunReadErr + ")" : "") + " \u2014 cek izin/jaringan folder." : ""));
-      }
-      pEl.value = "";
+      /* v3.8 (blueprint T12): LOGIN SEPENUHNYA DIDELEGASIKAN KE BACKEND
+         (/api/auth/login). Sebelumnya frontend memverifikasi sandi SENDIRI
+         dengan rantai sha256 lalu meminta sesi backend sesudahnya — dua
+         mesin yang harus dijaga selaras dan hash lawas wajib tersimpan di
+         akun\pengguna.json (permukaan brute-force offline). Kini backend
+         yang menentukan sah/tidaknya kredensial (Argon2id + migrasi); sesi
+         jawaban dipakai untuk semua aksi admin. Verifikasi sha256 lokal di
+         frontend DIHAPUS — hash lawas pun dihapus backend dari pengguna.json
+         setelah migrasi Argon2id selesai. */
+      window.__npbSesiBackend = "";
+      pj("auth/login", { username: u, password: p }).then(function (r) {
+        if (r && r.session) {
+          window.__npbSesiBackend = r.session;
+          /* info pengguna untuk tampilan: rekaman daftar lokal (m = wajib
+             ganti sandi dsb.); bila rekaman belum terbaca di daftar
+             komputer ini (folder tersambung tapi sinkron tertunda) pakai
+             identitas dari jawaban backend lalu suntik ke daftar. */
+          var rec = findUser(u);
+          if (!rec) {
+            rec = { u: (r.user || u), n: r.nama || (r.user || u), r: r.role || "operator", s: "", h: "", m: 0, d: "" };
+            try { state.users.push(rec); } catch (eS) {}
+          }
+          loginOk(rec);
+          return;
+        }
+        gagalLogin(u, null, synced);
+      }).catch(function (e) {
+        gagalLogin(u, e, synced);
+      });
     });
+  }
+  /* v3.8 (T12): cabang gagal login dikelola backend (pesannya sudah ramah
+     pengguna — dipakai apa adanya). */
+  function gagalLogin(u, e, synced) {
+    var pesan = (e && e.message) ? e.message : "Nama pengguna atau kata sandi salah.";
+    fails++;
+    audit("warn", "LOGIN GAGAL: " + u + " \u2014 " + pesan + (akunReadErr ? " [folder akun: " + akunReadErr + "]" : (synced ? "" : " [folder akun belum terbaca]")));
+    if (pesan.indexOf("Terlalu banyak") === 0) {
+      lockUntil = Date.now() + 30000; fails = 0;
+      showErr("npbLErr", pesan);
+    } else if (fails >= 5) {
+      lockUntil = Date.now() + 30000; fails = 0;
+      showErr("npbLErr", "Terlalu banyak percobaan gagal. Tunggu 30 detik lalu coba lagi.");
+    } else {
+      showErr("npbLErr", pesan + " (" + fails + "/5)" +
+        ((akunReadErr || !synced) ? " Folder data belum terbaca" + (akunReadErr ? " (" + akunReadErr + ")" : "") + " \u2014 cek izin/jaringan folder." : ""));
+    }
+    var pEl2 = $("npbLP");
+    if (pEl2) pEl2.value = "";
   }
   function loginOk(user) {
     fails = 0; lockUntil = 0;
@@ -2546,21 +2580,41 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
   function savePassword() {
     var me = currentUser();
     if (!me) return;
-    me = ensureLocalUser(me); /* v1.9: sandi baru disimpan di folder akun komputer ini */
     showErr("npbPErr", ""); showOk("npbPOk", "");
     var o = $("npbPO").value || "", n = $("npbPN").value || "", n2 = $("npbPN2").value || "";
-    if (me.h !== hashPw(me.s, o)) { showErr("npbPErr", "Kata sandi saat ini salah."); return; }
     if (n.length < 4) { showErr("npbPErr", "Kata sandi baru minimal 4 karakter."); return; }
     if (n === o) { showErr("npbPErr", "Kata sandi baru harus berbeda dari yang lama."); return; }
     if (n !== n2) { showErr("npbPErr", "Ulangi kata sandi tidak sama."); return; }
-    me.s = makeSalt(); me.h = hashPw(me.s, n); me.m = 0; me.d = stampAfter(me.d); /* v1.11: tanggal ubah ikut tercatat */
-    state.rev++;
-    audit("info", "SANDI ganti: " + me.u);
-    chipWarn.textContent = "";
-    boxP.style.display = "none";
-    persist().then(function (ok) {
-      alertCp("Kata sandi berhasil diganti." + (ok ? "" :
-        " Catatan: file akun di FOLDER DATA belum bisa ditulis (folder belum tersambung) \u2014 sandi baru baru berlaku di komputer lain setelah folder tersambung lalu klik SIMPAN KE FOLDER."));
+    /* v3.8 (blueprint T12): sandi saat ini diverifikasi BACKEND — hash
+       lawas di pengguna.json sudah dihapus backend setelah migrasi
+       Argon2id, jadi frontend tidak lagi punya alat memeriksanya sendiri
+       (verifikasi sha256 lokal dihapus bersama T12). */
+    pj("auth/login", { username: me.u, password: o }).then(function (r) {
+      if (!r || !r.session) {
+        showErr("npbPErr", "Kata sandi saat ini salah.");
+        return;
+      }
+      var x = ensureLocalUser(me); /* v1.9: sandi baru disimpan di folder akun komputer ini */
+      x.s = makeSalt(); x.h = hashPw(x.s, n); x.m = 0; x.d = stampAfter(x.d); /* v1.11: tanggal ubah ikut tercatat */
+      state.rev++;
+      audit("info", "SANDI ganti: " + x.u);
+      chipWarn.textContent = "";
+      boxP.style.display = "none";
+      persist().then(function (ok) {
+        alertCp("Kata sandi berhasil diganti." + (ok ? "" :
+          " Catatan: file akun di FOLDER DATA belum bisa ditulis (folder belum tersambung) \u2014 sandi baru baru berlaku di komputer lain setelah folder tersambung lalu klik SIMPAN KE FOLDER."));
+        /* T12: migrasikan sandi baru SEGERA (login backend dengan sandi
+           baru menurunkan rekaman bayangan Argon2id lalu menghapus hash
+           yang baru ditulis — menutup jendela brute-force sekecil mungkin)
+           dan segarkan token sesi. Best-effort. */
+        try {
+          pj("auth/login", { username: x.u, password: n }).then(function (r2) {
+            if (r2 && r2.session) window.__npbSesiBackend = r2.session;
+          }).catch(function () {});
+        } catch (eSP) {}
+      });
+    }).catch(function (e) {
+      showErr("npbPErr", (e && e.message) ? e.message : "Kata sandi saat ini salah.");
     });
   }
   function alertCp(msg) { try { alert(msg); } catch (e) {} }
@@ -2808,16 +2862,23 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     pushUsers: pushUsers
   };
   function doLogin2(u, p) {
+    /* v3.8 (T12): hook uji sinkron — verifikasi lokal sha256 dihapus dari
+       alur produksi (login = backend); hook ini hanya berlaku untuk
+       pengguna yang hashnya MASIH ada di daftar (belum migrasi). */
     var user = findUser(u);
-    if (!user || user.h !== hashPw(user.s, p)) { audit("warn", "LOGIN GAGAL: " + u); return false; }
+    if (!user || !user.h || user.h !== hashPw(user.s, p)) { audit("warn", "LOGIN GAGAL: " + u); return false; }
     writeSess({ u: user.u, n: user.n, r: user.r, t: Date.now() });
     audit("info", "LOGIN ok: " + user.u + " (" + user.r + ")");
     doUnlock();
     return true;
   }
   function forceChangePw(o, n) {
+    /* v3.8 (T12): hook uji — verifikasi sandi lama kini lewat hash yang
+       mungkin sudah dihapus backend; hook hanya untuk rekaman belum
+       migrasi (alur UI memakai savePassword yang berbasis backend). */
     var me = currentUser();
     if (!me) return false;
+    if (!me.h) return false;
     me = ensureLocalUser(me); /* v1.9: sandi baru disimpan di folder akun komputer ini */
     if (me.h !== hashPw(me.s, o)) return false;
     if (!n || n.length < 4 || n === o) return false;

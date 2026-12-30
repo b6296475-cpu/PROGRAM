@@ -81,12 +81,23 @@ pub const UJI_ADMIN_SANDI: &str = "sandi-admin-uji";
 pub const UJI_OP_USER: &str = "operatoruji";
 pub const UJI_OP_SANDI: &str = "sandi-op-uji";
 
-/// Tulis (sekali per proses uji) daftar akun uji dan kembalikan
-/// jalurnya — dipasang ke env BLI_TEST_AKUN_JSON oleh spawn_di.
-/// Format {users:[...]} PERSIS akun\pengguna.json produksi.
+/// Tulis daftar akun uji UNTUK SATU SERVER dan kembalikan jalurnya —
+/// dipasang ke env BLI_TEST_AKUN_JSON oleh spawn_di. Format {users:[...]}
+/// PERSIS akun\pengguna.json produksi.
+/// v3.8 (T12): file kini UNIK PER SERVER (bukan lagi sekali per proses
+/// uji) — backend menghapus s/h dari file ini saat migrasi Argon2id,
+/// jadi berbagi satu file antar server akan membuat server berikutnya
+/// kehilangan kredensial (hash sudah terhapus, bayangan milik server
+/// lain tidak ada).
 fn tulis_akun_uji() -> PathBuf {
-    let p = std::env::temp_dir().join(format!("bli-akun-uji-{}.json", std::process::id()));
-    if !p.exists() {
+    static URUT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = URUT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let p = std::env::temp_dir().join(format!(
+        "bli-akun-uji-{}-{}.json",
+        std::process::id(),
+        n
+    ));
+    {
         let garam = "garam-uji-01";
         let txt = format!(
             r#"{{"users":[{{"u":"{}","n":"Admin Uji","r":"admin","s":"{}","h":"{}"}},{{"u":"{}","n":"Operator Uji","r":"operator","s":"{}","h":"{}"}}]}}"#,
@@ -146,6 +157,10 @@ pub struct Server {
     /// v3.01 (T6): jalur file rekaman bayangan sandi (sesi-sandi.json)
     /// milik server uji ini (env BLI_TEST_SANDI_JSON).
     pub sandi_path: PathBuf,
+    /// v3.8 (T12): jalur daftar akun uji milik server ini
+    /// (env BLI_TEST_AKUN_JSON) — s/h di dalamnya terhapus backend saat
+    /// migrasi Argon2id selesai.
+    pub akun_path: PathBuf,
 }
 
 impl Server {
@@ -181,6 +196,9 @@ impl Server {
         // v3.01 (blueprint T6): file rekaman bayangan sandi Argon2id milik
         // server uji ini (tiap server punya folder uji sendiri).
         let sandi_path = test_dir.join("sesi-sandi.json");
+        // v3.8 (T12): jalur daftar akun uji milik server ini (dipakai uji
+        // integrasi untuk membuktikan s/h terhapus dari file akun).
+        let akun_path = tulis_akun_uji();
         let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_Bli"));
         cmd.arg(port.to_string())
             .env("BLI_APP_DIR", app_dir)
@@ -188,7 +206,7 @@ impl Server {
             // v2.99 (blueprint T3): tiap server uji otomatis dapat daftar
             // akun uji (admin + operator, sandi diketahui) lewat seam env
             // — backend kini menerima /api/auth/login sungguhan.
-            .env("BLI_TEST_AKUN_JSON", tulis_akun_uji())
+            .env("BLI_TEST_AKUN_JSON", &akun_path)
             .env("BLI_TEST_SANDI_JSON", &sandi_path)
             .stdout(std::process::Stdio::from(log_file))
             .stderr(std::process::Stdio::null());
@@ -227,6 +245,7 @@ impl Server {
             test_dir: test_dir.to_path_buf(),
             log_path,
             sandi_path,
+            akun_path,
         }
     }
 

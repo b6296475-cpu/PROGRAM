@@ -34,9 +34,19 @@
 // menyimpan sidik jari hash lawas sehingga rotasi sandi dari frontend
 // menurunkan ulang rekaman dengan sendirinya. Jalur lawas (rantai sha256
 // 3000 putaran) tetap sebagai kompatibilitas + pemicu migrasi berikutnya.
-// Hash lawas di pengguna.json TIDAK diubah/dihapus — frontend masih
-// memverifikasi sendiri dengannya (sisa pekerjaan dicatat di temuan T12
-// BLUEPRINT-STATUS.md).
+//
+// v3.8 (blueprint T12 — PENUTUP): frontend kini MENDELEGASIKAN login
+// penuh ke /api/auth/login (verifikasi lokal di frontend dihapus), jadi
+// hash lawas s/h di akun\pengguna.json TIDAK lagi dibutuhkan siapa pun:
+// sesudah migrasi Argon2id selesai (rekaman diturunkan & fp masih cocok)
+// backend MENGHAPUS s/h rekaman itu dari pengguna.json — permukaan
+// brute-force offline rantai sha256 (temuan audit T12) ditutup. Rotasi
+// sandi dari frontend menulis hash BARU; login berikutnya bermigrasi
+// ulang (fp beda -> jalur lawas -> turunkan ulang -> hapus lagi) —
+// konvergen otomatis, tanpa langkah manual. Akun TERTANAM (npb) tidak
+// bisa dihapus hashnya (konstanta di dalam exe) — sandi bawaan memang
+// pengetahuan publik; ganti sandi akan menuliskan rekaman folder yang
+// lalu ikut migrasi seperti biasa.
 //
 // Kompatibilitas: frontend LAMA (pra-v2.99) tidak mengirim sesi dan
 // akan ditolak pada endpoint admin — pesan 403 AdminOnly menjelaskan
@@ -227,20 +237,6 @@ fn baca_akun_file(p: &std::path::Path) -> Option<Vec<AkunRec>> {
     Some(out)
 }
 
-/// Baca daftar akun dari FOLDER DATA (akun\pengguna.json; bila belum
-/// ada, coba data\pengguna.json lawas). None bila folder belum
-/// tersambung / file tidak terbaca — pemanggil jatuh ke akun tertanam.
-fn baca_akun_folder(state: &AppState) -> Option<Vec<AkunRec>> {
-    let main = state.roots.lock().unwrap().get("main").cloned()?;
-    for dir in [AKUN_DIR, OLD_DIR] {
-        let p = main.join(dir).join(AKUN_FILE);
-        if let Some(recs) = baca_akun_file(&p) {
-            return Some(recs);
-        }
-    }
-    None
-}
-
 /// Hasil pencarian satu nama di SATU daftar akun.
 enum Temu {
     /// Ketemu & sah: (salt, hash, role, nama).
@@ -265,11 +261,23 @@ fn cari_di(recs: &[AkunRec], k: &str) -> Option<Temu> {
     None
 }
 
+/// Satu akun yang ketemu + dari mana asalnya (v3.8 T12: jalur asal
+/// menentukan hash lawas bisa dihapus atau tidak — hanya rekaman FILE
+/// yang bisa ditulis ulang; akun tertanam tidak).
+struct AkunTemu {
+    s: String,
+    h: String,
+    r: String,
+    n: String,
+    /// Some(jalur pengguna.json tempat rekaman ditemukan) — uji CI
+    /// (env) maupun FOLDER DATA; None = akun tertanam aplikasi.
+    jalur: Option<std::path::PathBuf>,
+}
+
 /// Cari satu akun menurut nama, urutan: daftar uji CI (env, bila ada)
 /// → folder data (batu nisan = tidak ketemu, TIDAK jatuh ke akun
 /// tertanam) → akun tertanam.
-/// Kembalikan (salt, hash, role, nama).
-fn cari_akun(state: &AppState, user: &str) -> Option<(String, String, String, String)> {
+fn cari_akun(state: &AppState, user: &str) -> Option<AkunTemu> {
     let k = user.trim().to_lowercase();
     if k.is_empty() {
         return None;
@@ -278,24 +286,39 @@ fn cari_akun(state: &AppState, user: &str) -> Option<(String, String, String, St
     if let Ok(p) = std::env::var(ENV_AKUN_UJI) {
         if let Some(recs) = baca_akun_file(std::path::Path::new(&p)) {
             match cari_di(&recs, &k) {
-                Some(Temu::Sah(x)) => return Some(x),
+                Some(Temu::Sah((s, h, r, n))) => {
+                    return Some(AkunTemu { s, h, r, n, jalur: Some(PathBuf::from(p)) })
+                }
                 Some(Temu::Nisan) => return None,
                 None => {}
             }
         }
     }
     // FOLDER DATA produksi (akun\pengguna.json — sumber otoritatif)
-    if let Some(recs) = baca_akun_folder(state) {
-        match cari_di(&recs, &k) {
-            Some(Temu::Sah(x)) => return Some(x),
-            Some(Temu::Nisan) => return None,
-            None => {}
+    if let Some(main) = state.roots.lock().unwrap().get("main").cloned() {
+        for dir in [AKUN_DIR, OLD_DIR] {
+            let p = main.join(dir).join(AKUN_FILE);
+            if let Some(recs) = baca_akun_file(&p) {
+                match cari_di(&recs, &k) {
+                    Some(Temu::Sah((s, h, r, n))) => {
+                        return Some(AkunTemu { s, h, r, n, jalur: Some(p) })
+                    }
+                    Some(Temu::Nisan) => return None,
+                    None => {}
+                }
+            }
         }
     }
     // akun tertanam aplikasi
     for t in AKUN_TERTANAM {
         if t.0.to_lowercase() == k {
-            return Some((t.3.to_string(), t.4.to_string(), t.2.to_string(), t.1.to_string()));
+            return Some(AkunTemu {
+                s: t.3.to_string(),
+                h: t.4.to_string(),
+                r: t.2.to_string(),
+                n: t.1.to_string(),
+                jalur: None,
+            });
         }
     }
     None
@@ -339,10 +362,13 @@ fn baca_sandi(state: &AppState) -> Vec<SandiRec> {
 /// Turunkan + simpan rekaman bayangan Argon2id untuk satu pengguna
 /// (garam acak baru tiap penurunan). Best-effort: kegagalan menulis
 /// (disk penuh dsb.) hanya menunda migrasi ke login berikutnya — login
-/// tetap sah lewat jalur lawas.
-fn turunkan_sandi(state: &AppState, user: &str, fp: &str, pw: &str) {
+/// tetap sah lewat jalur lawas. Mengembalikan true bila penulisan
+/// BERHASIL (v3.8: pemanggil memakainya untuk memutuskan boleh hapus
+/// hash lawas atau tidak — jangan hapus bila rekaman bayangan belum
+/// benar-benar tersimpan di disk).
+fn turunkan_sandi(state: &AppState, user: &str, fp: &str, pw: &str) -> bool {
     let Some(p) = jalur_sandi(state) else {
-        return;
+        return false;
     };
     // garam acak 16 byte — RNG fail-closed konsisten v2.98 (token sesi
     // menempuh jalur yang sama beberapa baris kemudian).
@@ -350,7 +376,7 @@ fn turunkan_sandi(state: &AppState, user: &str, fp: &str, pw: &str) {
     getrandom::fill(&mut g)
         .expect("GAGAL mendapat byte acak dari OS untuk garam sandi — aplikasi dihentikan (fail closed, blueprint v2.98)");
     let Some(h) = argon_hash(pw, &g) else {
-        return;
+        return false;
     };
     let kunci = user.trim().to_lowercase();
     let mut recs = baca_sandi(state);
@@ -366,44 +392,134 @@ fn turunkan_sandi(state: &AppState, user: &str, fp: &str, pw: &str) {
     }
     let tmp = p.with_extension("json.tmp");
     let json = serde_json::json!({ "users": recs }).to_string();
-    if std::fs::write(&tmp, json).is_ok() {
-        let _ = std::fs::rename(&tmp, &p);
+    if std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, &p).is_ok() {
+        true
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+        false
     }
 }
 
-/// Verifikasi sandi satu pengguna — DUA JALUR (v3.01, blueprint T6):
+/// v3.8 (blueprint T12): HAPUS kolom s/h lawas satu pengguna dari file
+/// akun (akun\pengguna.json) — rekaman tetap ada (u/n/r/m/d/del utuh),
+/// hanya kredensial sha256-nya yang dikosongkan. Dilakukan HANYA setelah
+/// migrasi Argon2id selesai (rekaman bayangan tersimpan di disk), supaya
+/// permukaan brute-force offline hilang tanpa memutus login.
+///
+/// Pengaman: file dibaca ULANG di sini dan hanya dihapus bila hash di
+/// file MASIH sama dengan hash yang barusan diverifikasi — bila frontend
+/// kebetulan memutar sandi di antara verifikasi dan penulisan ini, hash
+/// baru (belum migrasi) tidak tersapu. Best-effort: gagal tulis = hash
+/// tetap; login berikutnya mencoba lagi (fp masih cocok).
+fn hapus_hash_lawas(state: &AppState, jalur: &std::path::Path, user: &str, hash_terverifikasi: &str) {
+    let Ok(txt) = std::fs::read_to_string(jalur) else {
+        return;
+    };
+    let mut o = match serde_json::from_str::<serde_json::Value>(&txt) {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    let Some(users) = o.get_mut("users").and_then(|v| v.as_array_mut()) else {
+        return;
+    };
+    let kunci = user.trim().to_lowercase();
+    let mut ada_yang_dihapus = false;
+    for r in users.iter_mut() {
+        if r.get("u")
+            .and_then(|v| v.as_str())
+            .map(|u| u.trim().to_lowercase())
+            .as_deref()
+            == Some(kunci.as_str())
+            && !r.get("del").and_then(|v| v.as_bool()).unwrap_or(false)
+        {
+            let h_file = r
+                .get("h")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if h_file == hash_terverifikasi && !h_file.is_empty() {
+                if let Some(m) = r.get_mut("s") {
+                    *m = serde_json::Value::String(String::new());
+                }
+                if let Some(m) = r.get_mut("h") {
+                    *m = serde_json::Value::String(String::new());
+                }
+                // bila rekaman tak punya kunci s/h sama sekali tidak
+                // masalah — tidak ada yang perlu dihapus.
+                ada_yang_dihapus = true;
+            }
+            break; // satu rekaman per nama
+        }
+    }
+    if !ada_yang_dihapus {
+        return;
+    }
+    let tmp = jalur.with_extension("json.tmp");
+    if std::fs::write(&tmp, o.to_string()).is_ok() && std::fs::rename(&tmp, jalur).is_ok() {
+        state.log_line(
+            "info",
+            &format!(
+                "T12: hash sandi lawas {} dihapus dari akun (migrasi Argon2id selesai)",
+                user.trim()
+            ),
+        );
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Hasil verifikasi sandi (v3.8): jalur mana yang sah + apakah rekaman
+/// bayangan benar-benar tersimpan.
+struct HasilSandi {
+    sah: bool,
+    /// true = sah lewat Argon2id (rekaman bayangan).
+    argon: bool,
+    /// true = jalur lawas sah DAN rekaman bayangan BERHASIL diturunkan
+    /// ke disk (syarat menghapus hash lawas).
+    turunan_ok: bool,
+}
+
+/// Verifikasi sandi satu pengguna — DUA JALUR (v3.01 T6, v3.8 T12):
 ///   1. jalur ARGON2ID (rekaman bayangan): dipakai bila rekaman ada dan
-///      fp cocok dengan hash lawas (kredensial frontend belum berputar);
-///      sandi tidak pernah menyentuh mesin sha256 lawas di jalur ini.
+///      fp cocok dengan hash lawas (kredensial frontend belum berputar),
+///      ATAU hash lawas sudah dihapus (kosong — rekaman bayangan adalah
+///      satu-satunya kredensial; v3.8); sandi tidak pernah menyentuh
+///      mesin sha256 lawas di jalur ini.
 ///   2. jalur LAWAS (rantai sha256 3000 putaran) — syarat kompatibilitas:
 ///      login pertama (belum ada rekaman), rekaman kedaluwarsa setelah
 ///      frontend memutar sandi, atau file bayangan hilang/rusak. Bila
 ///      sah, rekaman Argon2id DITURUNKAN ULANG otomatis (migrasi
-///      berkelanjutan, tanpa langkah manual).
-fn cek_sandi(state: &AppState, user: &str, salt_lawas: &str, hash_lawas: &str, pw: &str) -> bool {
+///      berkelanjutan, tanpa langkah manual) lalu hash lawas DIHAPUS
+///      dari pengguna.json bila penurunan berhasil (v3.8 T12).
+fn cek_sandi(state: &AppState, user: &str, salt_lawas: &str, hash_lawas: &str, pw: &str) -> HasilSandi {
     let kunci = user.trim().to_lowercase();
     // jalur 1: Argon2id
     for r in baca_sandi(state) {
         if r.u.trim().to_lowercase() == kunci
-            && r.fp == hash_lawas
+            && (r.fp == hash_lawas || hash_lawas.is_empty())
             && !r.s.is_empty()
             && !r.h.is_empty()
             && argon_cocok(pw, &r.s, &r.h)
         {
-            return true;
+            return HasilSandi { sah: true, argon: true, turunan_ok: true };
         }
     }
     // jalur 2: lawas + migrasi
-    if hash_pw(salt_lawas, pw) == hash_lawas {
-        turunkan_sandi(state, user, hash_lawas, pw);
-        true
+    if !hash_lawas.is_empty() && !salt_lawas.is_empty() && hash_pw(salt_lawas, pw) == hash_lawas {
+        let ok = turunkan_sandi(state, user, hash_lawas, pw);
+        HasilSandi { sah: true, argon: false, turunan_ok: ok }
     } else {
-        false
+        HasilSandi { sah: false, argon: false, turunan_ok: false }
     }
 }
 
 /// LOGIN: verifikasi kredensial + rate limit, terbitkan token sesi acak
 /// (32 heksadesimal, getrandom fail-closed) dan simpan sesi.
+/// v3.8 (blueprint T12): setelah verifikasi sah, hash lawas s/h DIHAPUS
+/// dari pengguna.json bila migrasi Argon2id selesai — jalur Argon2id
+/// dengan fp cocok (hash masih ada di file) ATAU jalur lawas yang baru
+/// saja menurunkan rekaman bayangan dengan sukses. Akun tertanam (tanpa
+/// jalur file) tidak dihapus (konstanta exe).
 /// Ok((token, sesi)) bila sah; Err = pesan ramah untuk pengguna.
 pub fn login(state: &AppState, user: &str, pw: &str) -> Result<(String, Sesi), String> {
     let now = crate::timefmt::now_ms();
@@ -417,13 +533,11 @@ pub fn login(state: &AppState, user: &str, pw: &str) -> Result<(String, Sesi), S
         }
     }
     let akun = cari_akun(state, user);
-    let sah = match &akun {
-        Some((salt, h, _, _)) => {
-            !h.is_empty() && !salt.is_empty() && cek_sandi(state, user, salt, h, pw)
-        }
-        None => false,
+    let hasil = match &akun {
+        Some(a) => cek_sandi(state, user, &a.s, &a.h, pw),
+        None => HasilSandi { sah: false, argon: false, turunan_ok: false },
     };
-    if !sah {
+    if !hasil.sah {
         let mut a = state.auth.lock().unwrap();
         a.gagal += 1;
         if a.gagal >= GAGAL_MAKS {
@@ -436,7 +550,24 @@ pub fn login(state: &AppState, user: &str, pw: &str) -> Result<(String, Sesi), S
         }
         return Err(SALAH.into());
     }
-    let (_, _, role, nama) = akun.unwrap();
+    let akun = akun.unwrap();
+    // T12: hapus hash lawas dari file akun bila migrasi selesai & rekaman
+    // memang berasal dari file yang bisa ditulis ulang.
+    if let Some(jalur) = &akun.jalur {
+        let boleh_hapus = if hasil.argon {
+            // jalur Argon2id sah: fp cocok dengan hash yang masih ada di
+            // file -> file belum dihapus; hapus sekarang (bila sudah
+            // kosong, tidak ada yang dikerjakan).
+            !akun.h.is_empty()
+        } else {
+            // jalur lawas sah: hanya hapus bila rekaman bayangan BENAR
+            // tersimpan ke disk barusan ini.
+            hasil.turunan_ok
+        };
+        if boleh_hapus {
+            hapus_hash_lawas(state, jalur, user, &akun.h);
+        }
+    }
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).expect(
         "GAGAL mendapat byte acak dari OS untuk sesi — aplikasi dihentikan (fail closed, blueprint v2.98)",
@@ -444,8 +575,8 @@ pub fn login(state: &AppState, user: &str, pw: &str) -> Result<(String, Sesi), S
     let token: String = b.iter().map(|v| format!("{:02x}", v)).collect();
     let sesi = Sesi {
         user: user.trim().to_string(),
-        nama,
-        role,
+        nama: akun.n,
+        role: akun.r,
         kadaluarsa_ms: crate::timefmt::now_ms() + TTL_MS,
     };
     {
@@ -559,14 +690,29 @@ mod tests {
         assert!(argon_hash("", &[7u8; 16]).is_none());
     }
 
-    /// v3.01 (T6): MIGRASI PENUH lewat login nyata — login pertama
-    /// menurunkan rekaman bayangan Argon2id (fp = hash lawas), login kedua
-    /// tetap sah lewat jalur argon2id, frontend MEMUTAR sandi (hash lawas
-    /// berubah) -> sandi lama berhenti, sandi baru sah + rekaman
-    /// diturunkan ULANG (fp baru), dan penghapusan file bayangan tidak
-    /// pernah memutus login (kembali ke jalur lawas).
+    /// v3.01 (T6) + v3.8 (T12): MIGRASI PENUH lewat login nyata — login
+    /// pertama menurunkan rekaman bayangan Argon2id (fp = hash lawas) DAN
+    /// sekaligus MENGHAPUS hash lawas dari pengguna.json (T12: permukaan
+    /// brute-force offline hilang); login kedua tetap sah lewat jalur
+    /// argon2id (hash lawas kosong), frontend MEMUTAR sandi (hash baru
+    /// ditulis) -> sandi lama berhenti, sandi baru sah + rekaman
+    /// diturunkan ULANG (fp baru) + hash baru dihapus lagi; penghapusan
+    /// file bayangan tidak pernah memutus login (kembali ke jalur lawas).
     #[test]
     fn test_migrasi_sandi_dan_rotasi() {
+        fn baca_pengguna(dir: &std::path::Path) -> serde_json::Value {
+            let txt = std::fs::read_to_string(dir.join("akun").join("pengguna.json")).unwrap();
+            serde_json::from_str(&txt).unwrap()
+        }
+        fn hash_rekam(v: &serde_json::Value, u: &str) -> String {
+            v["users"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["u"].as_str() == Some(u))
+                .map(|r| r["h"].as_str().unwrap_or("").to_string())
+                .unwrap_or_default()
+        }
         let dir = std::env::temp_dir().join(format!("bli-auth-t6-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("akun")).unwrap();
@@ -588,10 +734,14 @@ mod tests {
         .unwrap();
         let state = crate::state::AppState::new("t".into(), dir.clone(), dir.join("config.json"));
 
-        // login sah pertama -> rekaman bayangan diturunkan
+        // login sah pertama -> rekaman bayangan diturunkan + hash lawas DIHAPUS (T12)
         let (tok1, s1) = login(&state, "uji", "sandi1").expect("login pertama harus sah");
         assert_eq!(s1.role, "admin");
         assert_eq!(tok1.len(), 32);
+        let v1 = baca_pengguna(&dir);
+        assert_eq!(hash_rekam(&v1, "uji"), "", "T12: hash lawas dihapus dari pengguna.json setelah migrasi");
+        assert_eq!(v1["users"][0]["s"], serde_json::json!(""), "T12: garam lawas ikut dikosongkan");
+        assert_eq!(v1["users"][0]["u"], serde_json::json!("uji"), "rekaman tetap utuh (u/n/r)");
 
         let p_sandi = dir.join("akun").join("sesi-sandi.json");
         let recs: Vec<serde_json::Value> = {
@@ -640,14 +790,130 @@ mod tests {
             txt.contains(&hash_pw("garam-B", "sandi2")),
             "fp diperbarui setelah rotasi"
         );
+        let v2 = baca_pengguna(&dir);
+        assert_eq!(hash_rekam(&v2, "uji"), "", "T12: hash baru ikut dihapus setelah migrasi ulang");
         // login ulang dengan sandi baru tetap jalan
         assert!(login(&state, "uji", "sandi2").is_ok());
 
-        // file bayangan hilang -> login tetap sah (kembali ke jalur lawas)
+        // v3.8 (T12) — invariant BARU menggantikan jaminan v3.01
+        // ("file bayangan hilang -> login tetap sah lewat hash lawas"):
+        // sesudah migrasi selesai hash lawas SUDAH DIHAPUS, jadi file
+        // bayangan adalah SATU-SATU kredensial — hilang = butuh RESET SANDI
+        // (tombol admin / akun bawaan npb yang hashnya tak terhapus).
         std::fs::remove_file(&p_sandi).unwrap();
-        assert!(login(&state, "uji", "sandi2").is_ok(), "tanpa bayangan: jalur lawas hidup");
-        // dan diturunkan kembali
-        assert!(p_sandi.exists(), "rekaman diturunkan ulang setelah hilang");
+        assert!(
+            login(&state, "uji", "sandi2").is_err(),
+            "T12: tanpa bayangan & tanpa hash lawas = kredensial tidak ada"
+        );
+        // PEMULIHAN: admin mereset sandi (menulis hash baru ke pengguna.json
+        // — persis apa yang tombol RESET SANDI frontend lakukan) -> login
+        // sah lagi lewat jalur lawas + migrasi berjalan ulang.
+        std::fs::write(
+            dir.join("akun").join("pengguna.json"),
+            serde_json::json!({ "users": [
+                { "u": "uji", "n": "Uji", "r": "admin",
+                  "s": "garam-C", "h": hash_pw("garam-C", "sandi3") }
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        assert!(login(&state, "uji", "sandi3").is_ok(), "reset sandi = jalur pemulihan");
+        assert!(p_sandi.exists(), "rekaman diturunkan ulang setelah pemulihan");
+        let v3 = baca_pengguna(&dir);
+        assert_eq!(hash_rekam(&v3, "uji"), "", "hash reset juga terhapus (migrasi ulang)");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// v3.8 (blueprint T12): alur penuh dengan hash lawas SUDAH dihapus
+    /// dari pengguna.json — login tetap sah lewat Argon2id (satu-satunya
+    /// kredensial), sandi salah ditolak, dan PENGGAMAN RACE: bila hash di
+    /// file berubah SETELAH verifikasi (frontend kebetulan memutar sandi),
+    /// penghapusan tidak menyapu hash baru yang belum migrasi.
+    #[test]
+    fn test_t12_login_tanpa_hash_lawas_dan_race() {
+        let dir = std::env::temp_dir().join(format!("bli-auth-t12-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("akun")).unwrap();
+        std::fs::write(
+            dir.join("config.json"),
+            serde_json::json!({ "folder": dir.to_string_lossy() }).to_string(),
+        )
+        .unwrap();
+        // login pertama memigrasi + menghapus hash (dibuktikan test lain);
+        // di sini mulai dari KEADAAN POST-MIGRASI persis: pengguna.json
+        // tanpa s/h + rekaman bayangan Argon2id yang sah.
+        std::fs::write(
+            dir.join("akun").join("pengguna.json"),
+            serde_json::json!({ "users": [
+                { "u": "uji", "n": "Uji", "r": "operator", "s": "", "h": "" }
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        let state = crate::state::AppState::new("t".into(), dir.clone(), dir.join("config.json"));
+        // turunkan rekaman bayangan manual (cermin hasil login pertama)
+        turunkan_sandi(&state, "uji", "", "sandi-rahasia");
+        {
+            let txt = std::fs::read_to_string(dir.join("akun").join("sesi-sandi.json")).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&txt).unwrap();
+            assert_eq!(v["users"].as_array().unwrap().len(), 1);
+            let g = v["users"][0]["s"].as_str().unwrap();
+            let h = v["users"][0]["h"].as_str().unwrap();
+            assert!(argon_cocok("sandi-rahasia", g, h), "rekaman bayangan sah");
+        }
+
+        // login sah lewat Argon2id murni (hash lawas kosong)
+        let (tok, s) = login(&state, "uji", "sandi-rahasia").expect("login pasca-migrasi harus sah");
+        assert_eq!(s.role, "operator");
+        assert_eq!(tok.len(), 32);
+        // sandi salah ditolak (Argon2id gagal, jalur lawas mustahil)
+        assert!(login(&state, "uji", "salah").is_err());
+
+        // RACE: verifikasi sah dengan hash lama, tapi file SUDAH dirotasi
+        // ke hash BARU sebelum penulisan penghapusan -> hash baru yang
+        // belum migrasi TIDAK boleh tersapu (pengaman sidik-jari di
+        // hapus_hash_lawas: hanya hapus bila hash di file MASIH sama
+        // dengan hash yang barusan diverifikasi).
+        let h_lama = hash_pw("garam-A", "sandi-lama");
+        let h_baru = hash_pw("garam-B", "sandi-baru");
+        // file sudah dirotasi ke h_baru (frontend menulis di antara
+        // verifikasi dan penghapusan)...
+        std::fs::write(
+            dir.join("akun").join("pengguna.json"),
+            serde_json::json!({ "users": [
+                { "u": "uji", "n": "Uji", "r": "operator", "s": "garam-B", "h": h_baru }
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        // ...sedangkan backend menghapus atas dasar verifikasi h_lama:
+        hapus_hash_lawas(&state, &dir.join("akun").join("pengguna.json"), "uji", &h_lama);
+        let v: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("akun").join("pengguna.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            v["users"][0]["h"].as_str().unwrap(),
+            h_baru,
+            "RACE: hash baru (belum migrasi) tidak boleh tersapu"
+        );
+        // ...sedangkan bila file MASIH memuat hash yang diverifikasi -> tersapu.
+        std::fs::write(
+            dir.join("akun").join("pengguna.json"),
+            serde_json::json!({ "users": [
+                { "u": "uji", "n": "Uji", "r": "operator", "s": "garam-A", "h": h_lama }
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        hapus_hash_lawas(&state, &dir.join("akun").join("pengguna.json"), "uji", &h_lama);
+        let v: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("akun").join("pengguna.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(v["users"][0]["h"].as_str().unwrap(), "", "hash terhapus bila file masih sama");
+        assert_eq!(v["users"][0]["s"].as_str().unwrap(), "", "garam ikut kosong");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

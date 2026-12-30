@@ -48,38 +48,45 @@ header `X-NPB-Token` sesi aplikasi (server.rs route → 401 bila beda).
 
 ### 1b. Alur autentikasi saat ini (peta blueprint: "dari UI sampai backend")
 
-1. Halaman login (frontend, npbGate): pengguna/sandi divalidasi DI
-   FRONTEND — daftar akun + hash SHA-256 berulang tersimpan di
-   localStorage per-komputer (sinkron antar komputer lewat folder
-   data, v1.4).
-2. Setelah login frontend BERHASIL (v2.99), frontend juga mengirim
-   kredensial ke POST /api/auth/login — backend memverifikasi dengan
-   PENYIMPANAN AKUN YANG SAMA (akun\pengguna.json di FOLDER DATA,
-   sumber otoritatif v1.66, dengan batu nisan del; cadangan data\
-   pengguna.json; akun tertanam npb) dan mesin hash yang SAMA (rantai
-   sha256 3000 putaran) lalu menerbitkan TOKEN SESI acak 32-hex
-   (getrandom fail-closed). Sesi: HashMap di memori, TTL 12 jam,
-   rate limit 5 gagal → kunci 30 detik (cermin frontend). Token
-   dipegang window.__npbSesiBackend dan disuntik pj() ke setiap
+1. Halaman login (frontend, npbGate) — v3.8 (T12): sandi DIVEGASIKAN
+   SEPENUHNYA KE POST /api/auth/login (frontend tidak lagi memverifikasi
+   sendiri; jawaban backend {session, role, user, nama} jadi sumber
+   kebenaran). Backend memverifikasi dengan PENYIMPANAN AKUN YANG SAMA
+   (akun\pengguna.json di FOLDER DATA, sumber otoritatif v1.66, dengan
+   batu nisan del; cadangan data\pengguna.json; akun tertanam npb):
+   v3.01 (T6) jalur utama Argon2id lewat rekaman bayangan
+   (akun\sesi-sandi.json, diturunkan otomatis dari login sah pertama;
+   kolom fp = sidik jari hash lawas sehingga rotasi sandi menurunkan
+   ulang rekaman sendirinya) dan jalur lawas rantai sha256 3000 putaran
+   sebagai kompatibilitas + pemicu migrasi.
+2. v3.8 (T12): sesudah migrasi Argon2id selesai, backend MENGHAPUS
+   kolom s/h lawas dari pengguna.json — hash sha256 (permukaan
+   brute-force offline) tidak lagi tersimpan untuk pengguna yang sudah
+   migrasi. Ganti sandi / tambah pengguna menulis hash baru; login
+   berikutnya bermigrasi ulang otomatis. Dialog GANTI SANDI memverifikasi
+   "sandi saat ini" lewat backend; akun tertanam npb tidak bisa dihapus
+   hashnya (konstanta exe — sandi bawaan memang pengetahuan publik).
+3. Sesi backend: token sesi acak 32-hex (getrandom fail-closed),
+   HashMap di memori, TTL 12 jam, rate limit 5 gagal → kunci 30 detik.
+   Token dipegang window.__npbSesiBackend dan disuntik pj() ke setiap
    request sebagai field "session".
-   v3.01 (T6): verifikasi sandi memakai rekaman bayangan Argon2id
-   (akun\sesi-sandi.json di FOLDER DATA) yang diturunkan otomatis
-   dari login sah pertama — kolom fp (sidik jari hash lawas) membuat
-   rotasi sandi dari frontend menurunkan ulang rekaman dengan
-   sendirinya; rantai sha256 lawas tetap sebagai jalur kompatibel
-   sekaligus pemicu migrasi berikutnya.
-3. Endpoint sensitif (update/repo-set, otp/config, otp/test,
-   cache/preview/clean/progress) kini menerima SESI ADMIN saja
+4. Endpoint sensitif (update/repo-set, otp/config, otp/test,
+   cache/preview/clean/progress) menerima SESI ADMIN saja
    (sesi_admin_guard); update/apply membaca sesi untuk bypass OTP
-   admin. Field "role" pada JSON TIDAK lagi dipercaya (T3 SELESAI).
-4. Header X-NPB-Token (token aplikasi) tetap wajib untuk semua
+   admin; rollback butuh sesi sah peran apa pun (T11) + jalur darurat
+   CLI. Field "role" pada JSON TIDAK dipercaya (T3 SELESAI).
+5. Header X-NPB-Token (token aplikasi) tetap wajib untuk semua
    endpoint (lapisan 1); sesi backend adalah lapisan per-PENGGUNA.
-5. Frontend lama (pra-v2.99) tanpa sesi ditolak 403 AdminOnly dengan
-   pesan "masuk ulang sebagai ADMIN" — frontend + backend dipasang
-   BERSAMA dalam Bli-update.zip, jadi jendela ketidakcocokan pendek.
+6. TRADE-OFF T12 tercatat: pasca-migrasi, sesi-sandi.json adalah
+   SATU-SATU kredensial — hilang/rusak = RESET SANDI (tombol admin
+   menulis hash baru → migrasi berjalan ulang; atau akun bawaan npb).
+   Kedua file (pengguna.json + sesi-sandi.json) hidup bersama di
+   FOLDER DATA\akun\ sehingga ikut tersalin bersama.
 
 Uji khusus: tests/auth_flow.rs (login/role palsu ditolak/operator
-ditolak/logout/rate limit) + harness login sesi di tests/common.
+ditolak/logout/rate limit + migrasi Argon2id & penghapusan s/h) +
+harness login sesi di tests/common + unit src/auth.rs (6 uji termasuk
+blanking, race, pemulihan reset).
 
 ### 1c. Format data (inventaris)
 
@@ -115,7 +122,7 @@ ditolak/logout/rate limit) + harness login sesi di tests/common.
 | T9 | Benchmark performa (CSV/RAM/peak RSS) belum ada angka dasar tertulis | COMPLETED v3.2 — bin bench-dasar: dataset uji TETAP (LCG berbenih, tanpa tanggal berjalan), arsitektur induk/anak (tiap fitur di proses sendiri supaya VmHWM murni per fitur), 6 fitur mesin (line00, kkso, dpddup, expdate, perubahan, itb); uji tests/benchmark.rs menjaga bin jalan di CI tanpa asersi waktu; angka acuan di tabel 1e |
 | T10 | CI: build.yml memakai konten: write + push otomatis komit dist | PLANNED (Fase 4: pisahkan workflow test vs release, permission minimum) |
 | T11 | /api/rollback tetap tanpa guard sesi (audit v2.99): siapa pun dengan token aplikasi bisa memutar balik versi | COMPLETED v3.3 — sesi_sah_guard (api.rs): rollback kini butuh SESI SAH peran APA PUN (admin ATAU operator — keduanya sah: pemulihan versi tidak boleh tergantung admin saja; role JSON tetap tidak dipercaya). JALUR DARURAT tanpa sesi tetap ada: CLI `Bli.exe --rollback <nama>` (winapp.rs, dijalankan SEBELUM jendela dibuka, hasil di kotak pesan + log) — tetap hidup bila login/akun sendiri bermasalah; terdokumentasi di CARA-KERJA-FITUR.txt. Uji: otp_flow R1–R4 (tanpa sesi 403 / operator OK / admin OK / sesi palsu 403), api.rs 15–16 pakai sesi operator, update_flow F–G idem, api.rs nama-jahat: 403 gerbang dulu lalu 400 (dengan sesi) |
-| T12 | (turunan T6, audit v3.01) Frontend masih memverifikasi sandi sendiri dengan rantai sha256 dan hash lawas tetap tersimpan di akun\pengguna.json — offline brute-force hash lawas masih mungkin | PLANNED — setelah semua jalur yakin sesi backend: frontend mendelegasikan login penuh ke /api/auth/login, lalu hash lawas dihapus per pengguna saat migrasi Argon2id selesai (rekaman fp menandai siapa yang sudah) |
+| T12 | (turunan T6, audit v3.01) Frontend masih memverifikasi sandi sendiri dengan rantai sha256 dan hash lawas tetap tersimpan di akun\pengguna.json — offline brute-force hash lawas masih mungkin | COMPLETED v3.8 — login frontend SEPENUHNYA didelegasikan ke /api/auth/login (verifikasi sha256 lokal dihapus dari doLogin & dialog ganti sandi; jawaban backend {session,role,user,nama} jadi sumber kebenaran); backend lalu MENGHAPUS kolom s/h lawas dari pengguna.json sesudah migrasi Argon2id selesai (jalur Argon2id fp-cocok ATAU jalur lawas + penurunan rekaman sukses — pengaman race: hash di file dibaca ulang & hanya dihapus bila masih sama dengan yang diverifikasi). Rotasi sandi/tambah pengguna menulis hash baru → login berikutnya bermigrasi ulang otomatis (konvergen). TRADE-OFF tercatat: sesudah migrasi, sesi-sandi.json adalah SATU-SATU kredensial — hilang = reset sandi (tombol admin / akun bawaan npb yang hashnya tak terhapus karena konstanta exe). Uji: auth_flow D (s/h kosong di file akun pasca-login; operator belum-login tak tersapu), unit auth (migrasi+rotasi+blanking, alur tanpa-hash-lawas, race, pemulihan lewat reset) |
 
 ### 1e. Benchmark dasar (status: COMPLETED v3.2 — pintu masuk Fase 2)
 
@@ -228,7 +235,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 | Fase | Fokus | Status | Versi |
 |---|---|---|---|
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
-| 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback | COMPLETED (T1–T7, T11); sisa PLANNED (T12 delegasi login frontend) | v2.98–v3.01, v3.3 |
+| 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback, delegasi login + hapus hash lawas | **COMPLETED SELURUHNYA (T1–T7, T11, T12)** | v2.98–v3.01, v3.3, v3.8 |
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD DOUBLE (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) SELESAI — SEMUA mesin CSV besar di tabel 1e kini streaming; sisa: konkurensi / cache / UI (non-mesin) | v3.4–v3.7 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
 | 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | PLANNED (T8, T10) | — |
@@ -275,12 +282,15 @@ TRNH-DBF di itb_flow) wajib hijau sebelum rilis tiap batch.
    di v3.7 (Fase 2 batch-4): streaming kamus-langsung untuk Minor/
    hrgbeli/ketplu/pluline00 + matriks Lpp ringan (95 MB) — seluruh
    mesin CSV di tabel 1e kini streaming.
-10. Berikutnya (satu batch per rilis): T12 delegasi login frontend
-    (sisa Fase 1 — frontend mendelegasikan verifikasi ke sesi backend
-    lalu hash lawas dihapus) ATAU aspek non-mesin Fase 2 (konkurensi/
-    cache/UI) — urutan menunggu prioritas pemilik.
+10. ~~T12: delegasi login frontend + penghapusan hash lawas (sisa
+    terakhir Fase 1)~~ — SELESAI di v3.8: FASE 1 SECURITY KINI
+    TERTUTUP SELURUHNYA (T1–T12).
+11. Berikutnya (satu batch per rilis): aspek non-mesin Fase 2
+    (konkurensi/cache/UI) ATAU Fase 3 Architecture/Data — urutan
+    menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.8 — Fase 1 T12: delegasi login frontend + hapus hash lawas (FASE 1 SELESAI).
 - v3.7 — Fase 2 batch-4: optimalisasi LINE00 (lihat 1e).
 - v3.6 — Fase 2 batch-3: optimalisasi KKSO & EXPDATE (lihat 1e).
 - v3.5 — Fase 2 batch-2: optimalisasi DPD DOUBLE (lihat 1e).
