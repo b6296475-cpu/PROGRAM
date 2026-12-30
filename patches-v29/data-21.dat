@@ -54,7 +54,7 @@ npbNative: ekspos jembatan window.pj/window.post ke scope global (perbaikan tomb
     }
   };
   var lastLog=0;
-  window.addEventListener("error",function(ev){var t=Date.now();if(t-lastLog<500)return;lastLog=t;window.__NPB.log("error",(ev.message||"")+" @"+(ev.filename||"")+":"+(ev.lineno||"));});
+  window.addEventListener("error",function(ev){var t=Date.now();if(t-lastLog<500)return;lastLog=t;window.__NPB.log("error",(ev.message||"")+" @"+(ev.filename||"")+":"+(ev.lineno||""));});
 [BARU]
 910
     }
@@ -71,7 +71,7 @@ npbNative: ekspos jembatan window.pj/window.post ke scope global (perbaikan tomb
   window.pj=pj;
   window.post=post;
   var lastLog=0;
-  window.addEventListener("error",function(ev){var t=Date.now();if(t-lastLog<500)return;lastLog=t;window.__NPB.log("error",(ev.message||"")+" @"+(ev.filename||"")+":"+(ev.lineno||"));});
+  window.addEventListener("error",function(ev){var t=Date.now();if(t-lastLog<500)return;lastLog=t;window.__NPB.log("error",(ev.message||"")+" @"+(ev.filename||"")+":"+(ev.lineno||""));});
 [AKHIR]
 [JALUR]
 src/frontend.rs
