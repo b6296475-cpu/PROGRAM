@@ -137,7 +137,7 @@ lokal vs runner CI akan beda; catat lingkungan saat membandingkan):
 |---|---|---|---|---|
 | line00 | 30.000 | 365,5 | 142.016 | 4.346.509 |
 | kkso | 30.000 | 701,5 | 216.016 | 8.881.861 |
-| dpddup | 30.000 | 723,1 | 273.720 | 7.909.667 |
+| dpddup | 30.000 | **366,4 (v3.5)** | **48.424 (v3.5)** | 7.909.667 |
 | expdate | 30.000 | 700,4 | 219.712 | 4.836.758 |
 | perubahan | 30.000 | 650,2 | 32.844 | 30.006* |
 | itb | 10.000 | **191,3 (v3.4)** | **36.690 (v3.4)** | 1.095.913 |
@@ -153,14 +153,29 @@ baru + fixture golden). Definisi benchmark tidak berubah (dataset
 dan parameter sama), baris lain tidak disentuh sehingga tetap
 banding-antar-versi.
 
+Angka `dpddup` versi v3.2/v3.4: 723–791 ms / ~273.720 KB —
+sesudah v3.5 (Fase 2 batch-2): **366,4 ms / 48.424 KB /
+7.909.667 byte** — 2x lebih cepat, puncak RSS turun 82%, panjang
+keluaran IDENTIK. TEMUAN KUNCI v3.5: penjahat RAM bukan pembacaan
+file (streaming v3.5 mengecilkan fase baca ke 41 MB) melainkan
+POHON serde_json::Value hasil `to_value()` di jalur balasan API —
+terukur 234 MB pohon utk keluaran 7,9 MB @30 ribu baris (instrumentasi
+per-fase: dd_process 41 MB -> to_value 275 MB). v3.5 mengganti jalur
+itu: serialisasi LANGSUNG dari struct (Serialize) ke bytes JSON —
+pohon tidak pernah dibangun; isi JSON setara (dijaga uji kesetaraan
+baru + golden-vector). Pola sama kemungkinan besar berlaku pada
+kkso (216 MB) & expdate (220 MB) — kandidat batch berikutnya.
+
 Pengamatan awal untuk Fase 2 (Performance):
 - ~~ITB jauh paling berat: ~2 detik & 554 MB peak untuk 10 ribu
   produk~~ — SELESAI di v3.4 (Fase 2 batch-1): baca TRNH/MASTERDC/
   ketplu kini streaming hanya kolom terpakai; lihat tabel di atas.
-- Mesin CSV lain ~0,4–0,7 detik @30 ribu baris, RAM 140–274 MB
-  (sebanding ukuran isi) — sehat untuk ukuran data nyata DC;
-  kandidat lanjutan Fase 2 bila mau digenjot lagi (dpddup 274 MB
-  paling besar), tapi jauh tidak seburuk ITB semula.
+- ~~dpddup paling besar RAM-nya (274 MB)~~ — SELESAI di v3.5
+  (Fase 2 batch-2): streaming input + serialisasi langsung; akar
+  masalah pohon Value di balasan API (lihat catatan dpddup di atas).
+- Mesin CSV lain (kkso 216 MB, expdate 220 MB, line00 142 MB
+  @30 ribu) — pola pohon-Value sama diduga dominan; satu per satu
+  per batch berikutnya.
 - Bila menambah baris dataset/parameter benchmark, angka acuan tabel
   ini WAJIB dicatat ulang (definisi benchmark berubah).
 
@@ -172,7 +187,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 |---|---|---|---|
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback | COMPLETED (T1–T7, T11); sisa PLANNED (T12 delegasi login frontend) | v2.98–v3.01, v3.3 |
-| 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB SELESAI (v3.4: 10x cepat, RSS −93%, byte keluaran identik); sisa: mesin CSV lain / konkurensi / cache / UI | v3.4 |
+| 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4) & batch-2 DPD DOUBLE (v3.5) SELESAI; sisa: kkso / expdate / line00 (pola pohon-Value di jalur balasan API) / konkurensi / cache / UI | v3.4, v3.5 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
 | 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | PLANNED (T8, T10) | — |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
@@ -202,12 +217,18 @@ TRNH-DBF di itb_flow) wajib hijau sebelum rilis tiap batch.
    @10 ribu produk, lihat 1e)~~ — SELESAI di v3.4 (streaming kolom
    terpakai; 191 ms / 36 MB; byte keluaran identik; uji ekuivalensi
    TRNH-DBF baru).
-7. Fase 2 lanjutan (bertahap, satu batch per rilis): kandidat
-   berikutnya mesin CSV besar (dpddup 274 MB / kkso 216 MB peak
-   @30 ribu) ATAU T12 (delegasi login frontend, sisa Fase 1) —
-   urutan menunggu prioritas pemilik.
+7. ~~Fase 2 lanjutan: dpddup (274 MB peak — terbesar sesudah ITB)~~ —
+   SELESAI di v3.5 (Fase 2 batch-2): input streaming + serialisasi
+   langsung tanpa pohon Value; akar masalah = pohon serde_json::Value
+   234 MB di jalur balasan API (lihat 1e) — temuan yang memandu batch
+   kkso/expdate berikutnya.
+8. Fase 2 lanjutan (bertahap, satu batch per rilis): kkso & expdate
+   (pola pohon-Value sama di jalur balasan; kkso juga masih membangun
+   BTreeMap per baris via csv_dict_kkso) ATAU T12 (delegasi login
+   frontend, sisa Fase 1) — urutan menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.5 — Fase 2 batch-2: optimalisasi DPD DOUBLE (lihat 1e).
 - v3.4 — Fase 2 batch-1: optimalisasi ITB (lihat 1e).
 - v3.3 — Fase 1 T11: gerbang sesi rollback + jalur darurat CLI.
 - v3.2 — Fase 0 T9: benchmark dasar (tabel 1e).

@@ -1554,7 +1554,21 @@ fn api_dpddup_process(_state: &AppState, body: &[u8]) -> Reply {
         Err(m) => return err_reply(&ApiError::bad_request(m)),
     };
     match crate::dpddup::dd_process(&text, &name) {
-        Ok(out) => Reply::ok_json(json!({ "log": [], "result": out.to_value() })),
+        Ok(out) => {
+            // v3.5 (Fase 2 batch-2): serialisasi LANGSUNG dari struct —
+            // pohon serde_json::Value (terukur ~234 MB @30 ribu baris,
+            // beberapa kali lipat keluaran) tidak pernah dibangun; balasan
+            // bytes mentah + content-type JSON identik jalur Reply::Json.
+            let mut b = String::from("{\"log\":[],\"result\":");
+            b.push_str(&out.to_json());
+            b.push('}');
+            Reply::Raw {
+                status: 200,
+                data: b.into_bytes(),
+                content_type: "application/json".to_string(),
+                headers: Vec::new(),
+            }
+        }
         Err(e) => Reply::Json(400, json!({ "error": e, "code": "DpddupError", "log": [] })),
     }
 }

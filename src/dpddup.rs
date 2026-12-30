@@ -6,6 +6,11 @@
 // Keluaran dijaga identik lewat uji golden-vector
 // tests/fixtures/golden-dpddup.json (dibangkitkan mesin JS asli di Node).
 //
+// v3.5 (Fase 2 blueprint, batch-2 — performa): input dibaca STREAMING
+// (PageRowIter): tidak ada Vec<char> seluruh file, tidak ada matriks
+// antara, tidak ada clone per baris — item dibangun langsung dari baris
+// yang lewat. Keluaran byte-identik (golden + bench 7.909.667 byte).
+//
 // Pemanggil utama: POST /api/dpddup/process (api.rs).
 
 use crate::jsutil::*;
@@ -275,7 +280,84 @@ pub struct DdOutput {
     pub file_name: String,
 }
 
+/// Tampilan posisi untuk serialisasi (kunci rak/shelf/cell/sub — cermin
+/// to_value; Option di dalam tetap null seperti keluaran lawas).
+#[derive(serde::Serialize)]
+struct PosView<'a> {
+    rak: &'a Option<String>,
+    shelf: &'a Option<String>,
+    cell: &'a Option<String>,
+    sub: &'a Option<String>,
+}
+
+/// v3.5 (Fase 2 batch-2): serialisasi LANGSUNG dari struct — pohon
+/// serde_json::Value tidak pernah dibangun. Ukuran pohon itu sendiri
+/// beberapa kali lipat keluaran (terukur @30 ribu baris: keluaran 7,9 MB,
+/// pohon Value ~234 MB — puncak RSS proses 275 MB), dan sisi serialisasi
+/// inilah yang menanjak, bukan pembacaan file. Kunci dan nilai SAMA
+/// dengan to_value() (urutan kunci berbeda — JSON objek tak berurutan;
+/// kesetaraan dijaga uji unit to_value == Serialize).
+impl serde::Serialize for DdItem {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut st = serializer.serialize_struct("DdItem", 13)?;
+        st.serialize_field("row", &self.row)?;
+        st.serialize_field("fileRow", &self.file_row)?;
+        st.serialize_field("line", &self.line)?;
+        st.serialize_field("id", &self.id)?;
+        st.serialize_field("key", &self.key)?;
+        st.serialize_field("status", &self.status)?;
+        st.serialize_field("count", &self.count)?;
+        st.serialize_field("note", &self.note)?;
+        match &self.pos {
+            Some(p) => {
+                let v = PosView {
+                    rak: &p[0],
+                    shelf: &p[1],
+                    cell: &p[2],
+                    sub: &p[3],
+                };
+                st.serialize_field("pos", &Some(v))?;
+            }
+            None => {
+                st.serialize_field("pos", &Option::<PosView>::None)?;
+            }
+        }
+        st.serialize_field("shouldId", &self.should_id)?;
+        st.serialize_field("shouldSame", &self.should_same)?;
+        st.serialize_field("rolingIdx", &self.roling_idx)?;
+        st.serialize_field("rolingType", &self.roling_type)?;
+        st.end()
+    }
+}
+
+impl serde::Serialize for DdOutput {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut st = serializer.serialize_struct("DdOutput", 6)?;
+        st.serialize_field("header", &self.header)?;
+        st.serialize_field("items", &self.items)?;
+        st.serialize_field("lineStats", &self.line_stats)?;
+        st.serialize_field("stats", &self.stats)?;
+        st.serialize_field("ci", &self.ci)?;
+        st.serialize_field("fileName", &self.file_name)?;
+        st.end()
+    }
+}
+
 impl DdOutput {
+    /// v3.5 (Fase 2 batch-2): serialisasi LANGSUNG ke teks JSON — jalur
+    /// API + benchmark; pohon Value 234 MB (@30 ribu baris) tidak dibangun.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
     pub fn to_value(&self) -> Value {
         json!({
             "header": self.header,
@@ -311,11 +393,16 @@ pub fn dd_process(text: &str, file_name: &str) -> Result<DdOutput, String> {
             ','
         }
     };
-    let rows = parse_csv_page(text, delim);
-    if rows.is_empty() {
-        return Err("File CSV kosong / tidak terbaca.".into());
-    }
-    let header: Vec<String> = rows[0].iter().map(|h| js_trim(h)).collect();
+    // v3.5 (Fase 2 batch-2): baca STREAMING — header dari baris pertama
+    // iterator; matriks antara + Vec<char> seluruh file tidak pernah
+    // materialis (sebelumnya parse_csv_page mengumpulkan seluruh teks
+    // lalu SETIAP baris di-clone() lagi ke item).
+    let mut hal = PageRowIter::new(text, delim);
+    let header_row = match hal.next() {
+        Some(h) => h,
+        None => return Err("File CSV kosong / tidak terbaca.".into()),
+    };
+    let header: Vec<String> = header_row.iter().map(|h| js_trim(h)).collect();
     let ci_line = find_col_dd(&header, &["LINE"]);
     let ci_rak = find_col_dd(&header, &["RAK"]);
     let ci_shelf = find_col_dd(&header, &["SHELF"]);
@@ -344,8 +431,13 @@ pub fn dd_process(text: &str, file_name: &str) -> Result<DdOutput, String> {
     let mut by_line: std::collections::BTreeMap<String, Vec<DdItem>> = std::collections::BTreeMap::new();
     let mut total = 0usize;
     let mut skip00 = 0usize;
-    for (i, raw) in rows.iter().enumerate().skip(1) {
-        let mut r = raw.clone();
+    // v3.5: baris dikonsumsi satu per satu dari iterator — baris DIKONSUMSI
+    // LANGSUNG jadi item (tanpa matriks antara, tanpa clone per baris);
+    // `idx` menggantikan enumerate() versi lawas (header = indeks 0) supaya
+    // file_row tetap posisi fisik baris dalam file.
+    let mut idx = 0usize;
+    while let Some(mut r) = hal.next() {
+        idx += 1;
         let blank = r.iter().all(|x| js_trim(x).is_empty());
         if blank {
             continue;
@@ -368,8 +460,8 @@ pub fn dd_process(text: &str, file_name: &str) -> Result<DdOutput, String> {
         ];
         let key = kobj.as_ref().map(|k| k.k.clone()).unwrap_or_default();
         let it = DdItem {
-            row: r,
-            file_row: (i + 1) as i64,
+            row: r, // DIPINDAHKAN dari iterator — bukan clone matriks lawas
+            file_row: (idx + 1) as i64,
             line,
             id,
             key,
@@ -672,6 +764,14 @@ mod tests {
                         canon_json(&got),
                         canon_json(&sc["result"]),
                         "skenario {}: hasil beda dari golden",
+                        name
+                    );
+                    // v3.5: serialisasi LANGSUNG dari struct harus setara
+                    // pohon to_value (kesetaraan Value bebas urutan kunci).
+                    let langsung = serde_json::to_value(&out).unwrap_or(Value::Null);
+                    assert_eq!(
+                        langsung, got,
+                        "skenario {}: serialisasi struct != to_value",
                         name
                     );
                 }

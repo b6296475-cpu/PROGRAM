@@ -639,79 +639,104 @@ pub fn parse_csv_exp(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
-/// parseCSV GLOBAL halaman (dipakai modul DPD) — mesin berstatus slice.
-pub fn parse_csv_page(text: &str, delim: char) -> Vec<Vec<String>> {
-    let text = strip_bom(text);
-    let chars: Vec<char> = text.chars().collect();
-    let n = chars.len();
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    let mut row: Vec<String> = Vec::new();
-    let mut field_start = 0usize;
-    let mut quoted = false;
-    let mut quote_seen = false;
-    let mut buf = String::new();
+/// Iterator baris CSV dengan semantik PERSIS parse_csv_page (mesin
+/// berstatus "global halaman" DPD) — versi streaming v3.5 (Fase 2
+/// blueprint, batch-2):
+///
+/// - teks TIDAK dikumpulkan menjadi `Vec<char>` seluruh file (4 byte per
+///   karakter, ~puluhan MB untuk file ListingPlanogram besar);
+/// - baris dipancarkan SATU PER SATU sehingga pemanggil membangun
+///   struktur hasilnya langsung dari baris yang lewat — matriks
+///   `Vec<Vec<String>>` antara tidak pernah materialis.
+///
+/// Semantik identik (dijaga uji unit test_csv_page + golden-dpddup):
+/// kutip hanya membuka bila field masih kosong; `""` dalam kutip menjadi
+/// satu kutip; `\r` tepat sebelum `\n` dibuang; `\r` di ujung teks dibuang
+/// bila berada setelah event parser terakhir (kuetip termasuk); baris tengah
+/// SELALU dihasilkan; baris terakhir tanpa newline hanya dihasilkan bila
+/// ada sel tak kosong.
+///
+/// `tail_cr` menandai " karakter terakhir yang dikonsumsi adalah \r dan
+/// berada setelah event parser terakhir" — cermin posisi kondisi strip
+/// versi lawas (`end > field_start && chars[end-1] == '\r'`).
+pub struct PageRowIter<'a> {
+    ch: std::iter::Peekable<std::str::Chars<'a>>,
+    delim: char,
+}
 
-    fn slice(chars: &[char], a: usize, b: usize) -> String {
-        chars[a.min(chars.len())..b.min(chars.len())].iter().collect()
-    }
-    let end_field = |chars: &[char], end: usize, row: &mut Vec<String>, buf: &mut String,
-                     quote_seen: &mut bool, field_start: &mut usize| {
-        let mut f: String;
-        if *quote_seen {
-            f = std::mem::take(buf);
-            if end > *field_start {
-                f.push_str(&slice(chars, *field_start, end));
-            }
-        } else {
-            f = slice(chars, *field_start, end);
+impl<'a> PageRowIter<'a> {
+    pub fn new(text: &'a str, delim: char) -> Self {
+        PageRowIter {
+            ch: strip_bom(text).chars().peekable(),
+            delim,
         }
-        row.push(f);
-        *quote_seen = false;
-        *field_start = end + 1;
-    };
+    }
+}
 
-    let mut i = 0usize;
-    while i < n {
-        let c = chars[i];
-        if quoted {
-            if c == '"' {
-                if i + 1 < n && chars[i + 1] == '"' {
-                    buf.push_str(&slice(&chars, field_start, i + 1));
-                    field_start = i + 2;
-                    i += 1;
+impl<'a> Iterator for PageRowIter<'a> {
+    type Item = Vec<String>;
+
+    fn next(&mut self) -> Option<Vec<String>> {
+        let mut row: Vec<String> = Vec::new();
+        let mut field = String::new();
+        let mut quoted = false;
+        let mut tail_cr = false;
+        while let Some(c) = self.ch.next() {
+            if quoted {
+                if c == '"' {
+                    if self.ch.peek() == Some(&'"') {
+                        field.push('"'); // "" -> satu kutip
+                        let _ = self.ch.next();
+                        tail_cr = false;
+                    } else {
+                        quoted = false; // kutip penutup
+                        tail_cr = false;
+                    }
                 } else {
-                    buf.push_str(&slice(&chars, field_start, i));
-                    quoted = false;
-                    field_start = i + 1;
+                    field.push(c);
+                    tail_cr = c == '\r';
                 }
+                continue;
             }
-        } else if c == '"' {
-            buf.push_str(&slice(&chars, field_start, i));
-            quoted = true;
-            quote_seen = true;
-            field_start = i + 1;
-        } else if c == delim {
-            end_field(&chars, i, &mut row, &mut buf, &mut quote_seen, &mut field_start);
-        } else if c == '\n' {
-            let mut end = i;
-            if end > field_start && chars[end - 1] == '\r' {
-                end -= 1;
+            if c == '"' {
+                quoted = true;
+                tail_cr = false;
+                continue;
             }
-            end_field(&chars, end, &mut row, &mut buf, &mut quote_seen, &mut field_start);
-            rows.push(std::mem::take(&mut row));
-            field_start = i + 1;
+            if c == self.delim {
+                row.push(std::mem::take(&mut field));
+                tail_cr = false;
+                continue;
+            }
+            if c == '\n' {
+                if tail_cr {
+                    field.pop(); // \r tepat sebelum \n dibuang
+                }
+                row.push(std::mem::take(&mut field));
+                return Some(row); // baris tengah SELALU dihasilkan
+            }
+            field.push(c);
+            tail_cr = c == '\r';
         }
-        i += 1;
+        // akhir teks: sel terakhir selalu ditutup; baris hanya dihasilkan
+        // bila ada sel tak kosong (idem parse_csv_page lawas).
+        if tail_cr {
+            field.pop(); // \r di ujung teks setelah event terakhir
+        }
+        row.push(field);
+        if row.iter().any(|x| !x.is_empty()) {
+            Some(row)
+        } else {
+            None
+        }
     }
-    let mut end = n;
-    if end > field_start && chars[end - 1] == '\r' {
-        end -= 1;
-    }
-    end_field(&chars, end, &mut row, &mut buf, &mut quote_seen, &mut field_start);
-    if row.iter().any(|x| !x.is_empty()) {
-        rows.push(row);
-    }
-    rows
+}
+
+/// parseCSV GLOBAL halaman (dipakai modul DPD) — sejak v3.5 didelegasikan
+/// ke `PageRowIter` (semantik satu sumber; versi lawas mengumpulkan
+/// seluruh teks jadi Vec<char> + matriks penuh sekaligus).
+pub fn parse_csv_page(text: &str, delim: char) -> Vec<Vec<String>> {
+    PageRowIter::new(text, delim).collect()
 }
 
 /* ---------------- DBF (dBase III & Visual FoxPro) ---------------- */
@@ -945,6 +970,26 @@ mod tests {
         // baris terakhir kosong tidak ditambah
         let rows = parse_csv_page("A,B\n1,2\n", ',');
         assert_eq!(rows.len(), 2);
+
+        // ---- tepi semantik (v3.5: kunci ekuivalensi PageRowIter streaming) ----
+        // teks kosong -> tidak ada baris
+        assert_eq!(parse_csv_page("", ','), Vec::<Vec<String>>::new());
+        // tanpa newline akhir -> baris terakhir tetap dihasilkan
+        assert_eq!(parse_csv_page("A,1", ','), vec![vec!["A", "1"]]);
+        // \r di ujung teks (luar kutip) dibuang dari sel terakhir
+        assert_eq!(parse_csv_page("A,1\r", ','), vec![vec!["A", "1"]]);
+        // baris "\r\n" menghasilkan SATU baris [""] (baris kosong sah di tengah teks)
+        assert_eq!(parse_csv_page("\r\n", ','), vec![vec![""]]);
+        // kutip tak tertutup: seluruh sisa menjadi isi sel
+        assert_eq!(parse_csv_page("\"a,b", ','), vec![vec!["a,b"]]);
+        // \r di ujung teks DALAM kutip tak tertutup -> dibuang (posisi > event terakhir)
+        assert_eq!(parse_csv_page("\"a\r", ','), vec![vec!["a"]]);
+        // \r DI DALAM kutip yang tertutup -> DIPERTAHANKAN
+        assert_eq!(parse_csv_page("\"a\r\"", ','), vec![vec!["a\r"]]);
+        // \r sesudah kutip penutup (luar kutip) di ujung teks -> dibuang
+        assert_eq!(parse_csv_page("\"a\"\r", ','), vec![vec!["a"]]);
+        // seluruh baris koma saja -> tidak ada baris (semua sel kosong)
+        assert_eq!(parse_csv_page(",,", ','), Vec::<Vec<String>>::new());
     }
 
     #[test]

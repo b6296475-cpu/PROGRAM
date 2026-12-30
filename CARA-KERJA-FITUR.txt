@@ -196,6 +196,17 @@ Unduhan CSV: BERMASALAH (semua LINE / LINE terpilih), SEMUA
 BARIS, dan ID KOSONG (tanpa LINE 90, 91, 92, 93, 95, 96, 99,
 00). Tabel hasil bisa difilter LINE, status, dan pencarian.
 
+v3.5 (PERFORMA): file dibaca STREAMING (satu baris satu kali,
+tanpa salinan antara) dan hasilnya diserialisasi LANGSUNG dari
+mesin ke JSON - pohon data perantara yang dulu beberapa kali
+lipat ukuran hasilnya tidak lagi dibangun. Pengukuran pada
+dataset uji tetap 30 ribu baris (tabel 1e BLUEPRINT-STATUS):
+waktu ~0,79 dtk -> ~0,37 dtk (2x lebih cepat) dan puncak memori
+274 MB -> 48 MB (turun ±82%). HASIL TIDAK BERUBAH: isi JSON
+persis sama (dijaga uji golden-vector + uji kesetaraan
+serialisasi baru) dan semua perilaku fitur sama seperti
+sebelumnya.
+
 11. KKSO - LINEVIRTUAL & RESUME_VIR (port kkso.prg)
 ---------------------------------------------------
 Input wajib: MSTXHG{bln}*.CSV (boleh lebih dari 1 file; baris

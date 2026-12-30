@@ -429,7 +429,8 @@ fn jalankan_fitur(nama: &str, n: usize) -> Result<(usize, f64, u64), String> {
         }
         "dpddup" => {
             let out = bli::dpddup::dd_process(&dd_csv(n), "ListingPlanogram_131125.csv")?;
-            hasil = serde_json::to_string(&out.to_value()).unwrap_or_default().len() as u64;
+            // v3.5 (Fase 2): jalur produksi — serialisasi langsung tanpa pohon Value
+            hasil = out.to_json().len() as u64;
         }
         "expdate" => {
             let mdc: Vec<Value> = (0..n)
