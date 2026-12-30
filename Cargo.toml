@@ -1,5 +1,9 @@
 [package]
 name = "bli"
+# v3.14: BLUEPRINT Fase 3 batch-2 — MODULARISASI api.rs: router + helper
+# tetap di src/api/mod.rs; endpoint dipisah per keluarga ke src/api/
+# {sesi,berkas,pembaruan,otp,cache,deteksi,mesin}.rs (pindah apa adanya,
+# fungsi jadi pub(super); tanpa perubahan perilaku — dijaga 29 suite).
 # v3.13: BLUEPRINT Fase 3 §3.4 batch-1 — LAPISAN PENYIMPANAN HOST:
 # semua tulis file JSON host lewat satu titik atomik (src/store.rs;
 # installed-files.json — manifest yang dipakai rollback — kini atomik
@@ -30,7 +34,7 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-version = "3.13.0"
+version = "3.14.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

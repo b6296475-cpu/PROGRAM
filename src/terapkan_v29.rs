@@ -142,6 +142,30 @@ fn muat_suntingan() -> Option<Vec<Sunting>> {
     Some(suntingan)
 }
 
+/// v3.14 (Fase 3 batch-2 — modularisasi api): suntingan lawas ber-JALUR
+/// "src/api.rs" dicari di KANDIDAT modul keluarga bila file tunggal itu
+/// sudah dipecah ke src/api/ (router mod.rs + {sesi,berkas,pembaruan,
+/// otp,cache,deteksi,mesin}.rs). Checkout pra-v3.14 (api.rs masih ada)
+/// tetap memakai jalur tunggal semula — perilaku lama tak berubah.
+fn kandidat_jalur(jalur: &str) -> Vec<PathBuf> {
+    let p = akar().join(jalur);
+    if jalur != "src/api.rs" || p.exists() {
+        return vec![p];
+    }
+    let mut v = vec![akar().join("src/api/mod.rs")];
+    for f in ["sesi", "berkas", "pembaruan", "otp", "cache", "deteksi", "mesin"] {
+        v.push(akar().join(format!("src/api/{}.rs", f)));
+    }
+    v
+}
+
+/// Nama tampil: path relatif akar repo (untuk pesan patcher).
+fn jalur_tampil(p: &std::path::Path) -> String {
+    p.strip_prefix(akar())
+        .map(|r| r.display().to_string())
+        .unwrap_or_else(|_| p.display().to_string())
+}
+
 /// Terapkan semua suntingan v2.9 (idempoten). Bila patches-v29/ tidak ada
 /// -> tidak melakukan apa pun. Jangkar tidak ketemu tepat 1x -> exit(2)
 /// SEBELUM menulis (keadaan repo utuh).
@@ -156,17 +180,45 @@ pub fn jalankan() {
     let mut terapkan = 0usize;
     let mut sudah = 0usize;
     for s in &suntingan {
-        let p = akar().join(&s.jalur);
-        let isi_mentah = std::fs::read_to_string(&p)
-            .unwrap_or_else(|e| panic!("terapkan-v29: GAGAL membaca {}: {}", s.jalur, e));
-        let isi = isi_mentah.replace("\r\n", "\n");
-        if isi.contains(s.baru.as_str()) {
+        let kandidat = kandidat_jalur(&s.jalur);
+        // 1) SUDAH: teks BARU ada di salah satu kandidat -> lewati.
+        let mut ada_sudah = false;
+        for p in &kandidat {
+            let Ok(mentah) = std::fs::read_to_string(p) else { continue };
+            if mentah.replace("\r\n", "\n").contains(s.baru.as_str()) {
+                ada_sudah = true;
+                break;
+            }
+        }
+        if ada_sudah {
             sudah += 1;
             println!("terapkan-v29: sudah  - {}", s.label);
             continue;
         }
-        let n = isi.matches(s.lama.as_str()).count();
-        if n == 0 {
+        // 2) cari jangkar LAMA pada kandidat (baca ulang isi di file yang
+        //    memuat jangkar supaya bisa ditulis balik utuh).
+        let mut target: Option<(PathBuf, String)> = None;
+        let mut file_ketemu = 0usize;
+        for p in &kandidat {
+            let Ok(mentah) = std::fs::read_to_string(p) else { continue };
+            let isi = mentah.replace("\r\n", "\n");
+            let n = isi.matches(s.lama.as_str()).count();
+            if n == 0 {
+                continue;
+            }
+            if n > 1 {
+                eprintln!(
+                    "terapkan-v29: GAGAL - jangkar '{}' di {} ketemu {}x (harus 1x).\n  Repo mungkin sudah berubah - perbarui patches-v29/.",
+                    s.label,
+                    jalur_tampil(p),
+                    n
+                );
+                std::process::exit(2);
+            }
+            file_ketemu += 1;
+            target = Some((p.clone(), isi.replacen(s.lama.as_str(), s.baru.as_str(), 1)));
+        }
+        if file_ketemu == 0 {
             // v2.91: jangkar TIDAK ketemu = suntingan sudah TERGANTIKAN versi
             // lebih baru (mis. meta npb-version sudah v2.91, atau versi
             // Cargo dinaikkan SETELAH v2.9) — LEWATI dengan peringatan, jangan
@@ -179,17 +231,24 @@ pub fn jalankan() {
             );
             continue;
         }
-        if n > 1 {
+        if file_ketemu > 1 {
             eprintln!(
-                "terapkan-v29: GAGAL - jangkar '{}' di {} ketemu {}x (harus 1x).\n  Repo mungkin sudah berubah - perbarui patches-v29/.",
-                s.label, s.jalur, n
+                "terapkan-v29: GAGAL - jangkar '{}' ketemu di {} file kandidat (harus tepat 1 file).\n  Repo mungkin sudah berubah - perbarui patches-v29/.",
+                s.label,
+                file_ketemu
             );
             std::process::exit(2);
         }
-        std::fs::write(&p, isi.replacen(s.lama.as_str(), s.baru.as_str(), 1))
-            .unwrap_or_else(|e| panic!("terapkan-v29: GAGAL menulis {}: {}", s.jalur, e));
+        let (p, isi_baru) = target.expect("target pasti terisi bila file_ketemu >= 1");
+        std::fs::write(&p, isi_baru).unwrap_or_else(|e| {
+            panic!(
+                "terapkan-v29: GAGAL menulis {}: {}",
+                jalur_tampil(&p),
+                e
+            )
+        });
         terapkan += 1;
-        println!("terapkan-v29: pasang - {}", s.label);
+        println!("terapkan-v29: pasang - {} ({})", s.label, jalur_tampil(&p));
     }
     println!(
         "terapkan-v29: selesai - {} suntingan dipasang, {} sudah ada. Sumber kini v2.9 penuh.",

@@ -244,7 +244,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback, delegasi login + hapus hash lawas | **COMPLETED SELURUHNYA (T1–T7, T11, T12)** | v2.98–v3.01, v3.3, v3.8 |
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) mesin CSV selesai; batch-5 ANTREAN KERJA BERAT (v3.9, §3.2 job queue) selesai; sisa: profil rilis / cache-evaluasi / worker frontend (non-inti) | v3.4–v3.7, v3.9 |
-| 3 — Architecture/Data | Modularisasi, repository layer, migrasi | IN_PROGRESS — batch-1 v3.13: lapisan penyimpanan host (repository layer: semua tulis JSON host satu titik atomik + versiSkema eksplisit + migrasi tervalidasi + cadangan pra-migrasi; installed-files.json atomik); sisa: modularisasi api.rs, skema IndexedDB frontend, audit impor-ulang tanpa duplikasi | v3.13 |
+| 3 — Architecture/Data | Modularisasi, repository layer, migrasi | IN_PROGRESS — batch-1 v3.13 lapisan penyimpanan host; batch-2 v3.14 modularisasi api.rs (1993 baris -> router mod.rs 468 + 7 modul keluarga: sesi/berkas/pembaruan/otp/cache/deteksi/mesin; pindah apa adanya, 213 uji tetap hijau); sisa: skema IndexedDB frontend, audit impor-ulang tanpa duplikasi | v3.13, v3.14 |
 | 4 — Automation | Updater tanda tangan, backup terjadwal/retensi, CI least-privilege | COMPLETED SELURUHNYA (T10 v3.10; T8 v3.11 — audit T1-T12 tertutup; backup terjadwal §3.5 v3.12) | v3.10–v3.12 |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
 
@@ -326,13 +326,31 @@ Semua 29 suite (213 uji) wajib hijau sebelum rilis tiap batch.
     versi skema eksplisit + migrasi tervalidasi~~ — SELESAI di v3.13
     (src/store.rs; migrasi nyata pertama: config v0→v1 token bot
     polos → DPAPI saat istirahat; installed-files.json kini atomik).
-16. Berikutnya (satu batch per rilis): Fase 3 batch-2 (modularisasi
-    api.rs / skema IndexedDB frontend / audit impor-ulang tanpa
-    duplikasi) ATAU Fase 5 Interface (Health Center / Diagnostic
-    Center — bahan status backup/versions/jobQueue kini tersedia di
-    API) — urutan menunggu prioritas pemilik.
+16. ~~Fase 3 batch-2: modularisasi api.rs~~ — SELESAI di v3.14:
+    src/api.rs (1993 baris) dipecah jadi src/api/mod.rs (router +
+    helper bersama + Reply/ApiError guards, 468 baris) + 7 modul
+    keluarga src/api/{sesi,berkas,pembaruan,otp,cache,deteksi,mesin}.rs
+    (pindah apa adanya, fungsi jadi pub(super); tanpa perubahan
+    perilaku — 29 suite / 213 uji tetap hijau). Patcher arsip
+    disesuaikan: terapkan-v29 kini memahami src/api.rs yang dipecah
+    (kandidat modul keluarga; checkout pra-v3.14 tetap memakai jalur
+    tunggal) dan bin terapkan-v29 disatukan ke modul pustaka (hapus
+    duplikasi 176 baris). BASELINE idempotence patcher berubah dan
+    dicatat sadar: v29 tetap "31 sudah"; v91 kini "9 sudah + 6 lewat"
+    (dulu 10+5) — data-07 (blok lewat v2.91 di bin) kini "lewat"
+    permanen karena fungsinya hidup di modul yang dipanggil bin;
+    data-08 sudah "lewat" sejak v3.13 (em-dash literal di patch vs
+    escape di sumber). Tidak ada patch yang menulis ulang (0 dipasang)
+    — aman; verifikasi sebenarnya tetap di uji CI (link_flow/
+    update_flow), sesuai catatan patch v2.91 sendiri.
+17. Berikutnya (satu batch per rilis): Fase 3 batch-3 (versi skema
+    IndexedDB frontend / audit impor-ulang tanpa duplikasi) ATAU
+    Fase 5 Interface (Health Center / Diagnostic Center — bahan
+    status backup/versions/jobQueue kini tersedia di API) — urutan
+    menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.14 — Fase 3 batch-2: modularisasi api.rs (router + 7 modul keluarga; tanpa perubahan perilaku).
 - v3.13 — Fase 3 batch-1: lapisan penyimpanan host + versi skema + migrasi tervalidasi.
 - v3.12 — Fase 4 §3.5: backup host terjadwal + retensi + uji pemulihan (FASE 4 SELURUHNYA SELESAI).
 - v3.11 — Fase 4 T8: manifest paket pembaruan bertanda tangan (audit T1-T12 tertutup seluruhnya).
