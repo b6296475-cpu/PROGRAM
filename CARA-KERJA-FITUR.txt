@@ -353,6 +353,21 @@ LAIN-LAIN (BUKAN FITUR PROSES)
 ------------------------------
 - PEMBARUAN APLIKASI (tombol NPB NYELL / versi): cek, unduh,
   pasang, dan rollback - lihat file CARA-PAKAI.txt.
+- v3.9 - ANTREAN PROSES BERAT (performa & ketahanan): fitur yang
+  memproses file besar (LINE00, PERUBAHAN, KKSO, ID DPD, EXPDATE,
+  ITEM TIDAK BERGERAK, dan tulis file hasil) kini berjalan pada
+  jalur khusus yang membatasi hanya 2 proses berat BERSAMAAN
+  (sisanya mengantri otomatis secara adil sesuai urutan klik).
+  Manfaat: (1) memori puncak aplikasi terbatas saat beberapa
+  proses berat dijalankan serentak - tidak lagi 6 proses besar
+  hidup bersamaan yang bisa membuat PC kecil kewalahan; (2)
+  aplikasi TETAP RESPONSIF selama proses berat berjalan/antri -
+  tombol lain (log, pengaturan, versi) tetap terlayani; (3)
+  proses yang antri menunggu TANPA memakai memori (file barunya
+  dibaca saat gilirannya tiba). Hasil proses sama persis seperti
+  sebelumnya. Antrean dapat dipantau: POST /api/versions ->
+  jobQueue {maks, aktif, antre}. Batas bisa diubah lewat env
+  BLI_JOBQ_MAKS (default 2; 1-6).
 - v3.8 - LOGIN DIVERIFIKASI MESIN APLIKASI (backend): tombol MASUK
   mengirim nama pengguna + sandi ke mesin aplikasi (Rust) dan
   putusan sah/tidak murni dari situ - halaman tidak lagi memeriksa

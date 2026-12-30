@@ -202,7 +202,7 @@ mod heap_linux {
     pub fn trim() {}
 }
 
-fn handle_request(state: &Arc<AppState>, mut req: tiny_http::Request) {
+fn handle_request(state: &Arc<AppState>, req: tiny_http::Request) {
     let method = req.method().as_str().to_string();
     let raw_url = req.url().to_string();
 
@@ -232,8 +232,40 @@ fn handle_request(state: &Arc<AppState>, mut req: tiny_http::Request) {
         }
     }
 
+    // v3.9 (blueprint Fase 2 §3.2 — job queue pekerjaan berat):
+    // permintaan BERAT (klasifikasi batas 512 MB: convert/*, proses
+    // kkso/dpddup/expdate/itb, PUT fs/write) DIPINDAHKAN seluruhnya —
+    // baca isi + proses + balas — ke KOLAM BERBATAS (src/jobq.rs,
+    // default 2 thread, env BLI_JOBQ_MAKS). Pekerja HTTP kembali
+    // MENERIMA koneksi begitu antrean selesai, jadi permintaan ringan
+    // (ping/log/config/progress/versions) selalu terlayani — UI tetap
+    // responsif selama pekerjaan berat berjalan. Paling banyak `maks`
+    // isi+mesin berat hidup bersamaan -> puncak RAM terbatas & terukur
+    // (statistik di /api/versions field jobQueue). Isi permintaan berat
+    // baru dibaca oleh thread kolam saat gilirannya tiba — antrean
+    // menunggu TANPA memakai RAM.
+    {
+        let path_only = raw_url.split('?').next().unwrap_or("");
+        if (method == "POST" || method == "PUT") && api::is_berat(&method, path_only) {
+            let state = Arc::clone(state);
+            crate::jobq::kirim(move || {
+                crate::jobq::jalankan_berat(|| {
+                    layani(state, req, method, raw_url, token)
+                });
+            });
+            return;
+        }
+    }
+
     // baca isi permintaan (POST/PUT) dengan batas ukuran PER ENDPOINT
     // (v2.98 — blueprint Fase 1: ringan 64 MB, pemrosesan file 512 MB).
+    layani(Arc::clone(state), req, method, raw_url, token);
+}
+
+/// Layani satu permintaan SUDAH terklasifikasi (ringan di pekerja HTTP,
+/// berat di thread kolam jobq): baca isi (POST/PUT, batas per endpoint),
+/// rute, balas, dan trim heap bila berat.
+fn layani(state: Arc<AppState>, mut req: tiny_http::Request, method: String, raw_url: String, token: String) {
     let mut body: Vec<u8> = Vec::new();
     if method == "POST" || method == "PUT" {
         let path_only = raw_url.split('?').next().unwrap_or("");
@@ -248,13 +280,13 @@ fn handle_request(state: &Arc<AppState>, mut req: tiny_http::Request) {
 
     // satu kepanikan di satu endpoint tidak boleh mematikan thread pekerja
     let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        route(state, &method, &raw_url, &token, &body)
+        route(&state, &method, &raw_url, &token, &body)
     }))
     .unwrap_or_else(|_| {
         Reply::Json(500, serde_json::json!({ "error": "Kesalahan internal", "code": "UnknownError" }))
     });
 
-    let berat = raw_url.starts_with("/api/convert/") || raw_url.starts_with("/api/perubahan");
+    let berat = api::is_berat(&method, raw_url.split('?').next().unwrap_or(""));
     let _ = req.respond(build_response(reply));
 
     // v2.4: endpoint convert memproses data besar (puluhan-ratusan MB);

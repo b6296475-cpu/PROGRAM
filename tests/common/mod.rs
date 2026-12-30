@@ -33,6 +33,31 @@ impl Resp {
     }
 }
 
+/// Uraikan bingkai Transfer-Encoding: chunked: {hexsize}\r\n data \r\n}*0.
+/// Isi rusak/tersisa (respons terpotong) dikembalikan apa adanya — uji
+/// berikutnya akan menolak JSON-nya.
+fn urai_chunk(mut b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let pos = match b.windows(2).position(|w| w == b"\r\n") {
+            Some(p) => p,
+            None => {
+                out.extend_from_slice(b);
+                return out;
+            }
+        };
+        let kepala = String::from_utf8_lossy(&b[..pos]);
+        let n = usize::from_str_radix(kepala.trim().split(';').next().unwrap_or("0"), 16).unwrap_or(0);
+        if n == 0 {
+            return out; // chunk penutup
+        }
+        let mulai = (pos + 2).min(b.len());
+        let akhir = (mulai + n).min(b.len());
+        out.extend_from_slice(&b[mulai..akhir]);
+        b = if akhir + 2 <= b.len() { &b[akhir + 2..] } else { &[] };
+    }
+}
+
 /// Satu permintaan HTTP/1.1 ke 127.0.0.1:port (Connection: close).
 pub fn http(port: u16, method: &str, url: &str, headers: &[(&str, &str)], body: &[u8]) -> Resp {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("gagal sambung ke server uji");
@@ -59,7 +84,17 @@ pub fn http(port: u16, method: &str, url: &str, headers: &[(&str, &str)], body: 
         .position(|w| w == b"\r\n\r\n")
         .expect("respon tanpa pemisah kepala");
     let kepala = String::from_utf8_lossy(&buf[..pos]).to_string();
-    let body = buf[pos + 4..].to_vec();
+    let mut body = buf[pos + 4..].to_vec();
+    // v3.9: respons BESAR dikirim tiny_http dengan Transfer-Encoding:
+    // chunked (respons kecil memakai Content-Length) — urai bingkai chunk
+    // supaya isi JSON tetap terbaca uji (permintaan berat besar kini
+    // melewati kolam jobq dan membalas isi multi-MB).
+    let chunked = kepala
+        .lines()
+        .any(|l| l.to_ascii_lowercase().starts_with("transfer-encoding:") && l.to_ascii_lowercase().contains("chunked"));
+    if chunked {
+        body = urai_chunk(&body);
+    }
     let mut baris = kepala.lines();
     let status: u16 = baris
         .next()

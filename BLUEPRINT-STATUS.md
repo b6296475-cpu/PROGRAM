@@ -236,7 +236,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 |---|---|---|---|
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback, delegasi login + hapus hash lawas | **COMPLETED SELURUHNYA (T1–T7, T11, T12)** | v2.98–v3.01, v3.3, v3.8 |
-| 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD DOUBLE (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) SELESAI — SEMUA mesin CSV besar di tabel 1e kini streaming; sisa: konkurensi / cache / UI (non-mesin) | v3.4–v3.7 |
+| 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) mesin CSV selesai; batch-5 ANTREAN KERJA BERAT (v3.9, §3.2 job queue) selesai; sisa: profil rilis / cache-evaluasi / worker frontend (non-inti) | v3.4–v3.7, v3.9 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
 | 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | PLANNED (T8, T10) | — |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
@@ -285,11 +285,28 @@ TRNH-DBF di itb_flow) wajib hijau sebelum rilis tiap batch.
 10. ~~T12: delegasi login frontend + penghapusan hash lawas (sisa
     terakhir Fase 1)~~ — SELESAI di v3.8: FASE 1 SECURITY KINI
     TERTUTUP SELURUHNYA (T1–T12).
-11. Berikutnya (satu batch per rilis): aspek non-mesin Fase 2
-    (konkurensi/cache/UI) ATAU Fase 3 Architecture/Data — urutan
-    menunggu prioritas pemilik.
+11. ~~Fase 2 §3.2 job queue: batasi pekerjaan berat serentak~~ —
+    SELESAI di v3.9 (Fase 2 batch-5): kolam kerja berat berbatas
+    (src/jobq.rs) — permintaan berat (klasifikasi batas 512 MB) tidak
+    lagi diproses pekerja HTTP: dibaca+ diproses + dibalas di kolam
+    default-2-thread (env BLI_JOBQ_MAKS, dipatuhi 1..=6), FIFO;
+    pekerja HTTP selalu bebas melayani permintaan ringan (UI responsif);
+    paling banyak `maks` isi+mesin berat hidup bersamaan (puncak RAM
+    terbatas; statistik terukur di /api/versions jobQueue). Uji: unit
+    jobq (batas konkurensi terukur 8 tugas di kolam-2: maks teramati
+    ≤2, semua tuntas; kolam-1 serial) + integrasi jobq_flow (3 berat
+    serentak di server BLI_JOBQ_MAKS=1: jobQueue.aktif tak pernah >1,
+    hasil 3x identik, ping tetap terlayani; default = 2 terukur).
+    Bonus: harness uji kini mengurai Transfer-Encoding chunked (respons
+    multi-MB dari tiny_http sebelumnya tak terbaca uji).
+12. Berikutnya (satu batch per rilis): sisa Fase 2 non-inti (bandingkan
+    profil rilis opt-level, evaluasi cache TTL/eviction, worker frontend
+    untuk XLSX) ATAU Fase 3 Architecture/Data ATAU Fase 4 (T8 tanda
+    tangan updater, T10 CI least-privilege) — urutan menunggu prioritas
+    pemilik.
 
 Riwayat batch terbaru:
+- v3.9 — Fase 2 batch-5: antrean pekerjaan berat berbatas (job queue §3.2).
 - v3.8 — Fase 1 T12: delegasi login frontend + hapus hash lawas (FASE 1 SELESAI).
 - v3.7 — Fase 2 batch-4: optimalisasi LINE00 (lihat 1e).
 - v3.6 — Fase 2 batch-3: optimalisasi KKSO & EXPDATE (lihat 1e).

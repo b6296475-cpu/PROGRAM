@@ -12,6 +12,7 @@ pub mod cache;
 pub mod deteksi;
 pub mod guard;
 pub mod itb;
+pub mod jobq;
 pub mod jsutil;
 pub mod kkso;
 pub mod dpddup;

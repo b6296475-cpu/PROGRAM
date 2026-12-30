@@ -54,15 +54,7 @@ pub const BODY_LIMIT_RINGAN: u64 = 64 * 1024 * 1024;
 /// Uji CI bisa mengecilkan batas ringan lewat env BLI_BODY_LIMIT_RINGAN
 /// (byte) supaya kasus 413 teruji cepat tanpa memuat 64 MB.
 pub fn batas_body(method: &str, path: &str) -> u64 {
-    const BERAT: &[&str] = &[
-        "/api/convert/line00",
-        "/api/convert/perubahan",
-        "/api/kkso/process",
-        "/api/dpddup/process",
-        "/api/expdate/process",
-        "/api/itb/process",
-    ];
-    if (method == "PUT" && path == "/api/fs/write") || BERAT.contains(&path) {
+    if is_berat(method, path) {
         return BODY_LIMIT;
     }
     if let Ok(v) = std::env::var("BLI_BODY_LIMIT_RINGAN") {
@@ -73,6 +65,24 @@ pub fn batas_body(method: &str, path: &str) -> u64 {
         }
     }
     BODY_LIMIT_RINGAN
+}
+
+/// v3.9 (blueprint Fase 2 §3.2 — job queue pekerjaan berat): apakah
+/// endpoint ini BERAT (body hingga 512 MB + mesin proses)? Permintaan
+/// berat DIPINDAHKAN ke kolam berbatas (src/jobq.rs) oleh server —
+/// paling banyak `BLI_JOBQ_MAKS` (default 2) permintaan berat hidup
+/// bersamaan, pekerja HTTP selalu bebas melayani permintaan ringan.
+/// Klasifikasi = kelompok batas 512 MB yang sama.
+pub fn is_berat(method: &str, path: &str) -> bool {
+    const BERAT: &[&str] = &[
+        "/api/convert/line00",
+        "/api/convert/perubahan",
+        "/api/kkso/process",
+        "/api/dpddup/process",
+        "/api/expdate/process",
+        "/api/itb/process",
+    ];
+    (method == "PUT" && path == "/api/fs/write") || BERAT.contains(&path)
 }
 
 /// Balasan endpoint: JSON atau bytes mentah (+ header tambahan).
@@ -263,7 +273,14 @@ pub fn handle_api(
         ("POST", "/api/log") => api_log(state, body),
         ("POST", "/api/versions") => {
             let v = update::versions_info(state);
-            Reply::ok_json(serde_json::to_value(v).unwrap_or(json!({})))
+            // v3.9 (Fase 2 §3.2): statistik kolam pekerjaan berat —
+            // ukuran/antrean TERUKUR (field additive; frontend lama
+            // mengabaikan field asing).
+            let mut j = serde_json::to_value(v).unwrap_or(json!({}));
+            if let serde_json::Value::Object(ref mut m) = j {
+                m.insert("jobQueue".into(), crate::jobq::ke_json());
+            }
+            Reply::ok_json(j)
         }
         ("POST", "/api/update/apply") => api_update_apply(state, body),
         // v1.96: unduh paket pembaruan dari GitHub DI SISI HOST — kunci
