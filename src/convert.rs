@@ -155,21 +155,6 @@ pub fn is_int(v: f64) -> bool {
 // ================= PStr / NStr =================
 
 /// api.PStr JS — meniru str(None) Python: null -> "None".
-fn pstr(v: &Option<String>) -> String {
-    match v {
-        None => "None".to_string(),
-        Some(s) => s.clone(),
-    }
-}
-
-/// api.NStr JS — null -> "".
-fn nstr(v: &Option<String>) -> String {
-    match v {
-        None => String::new(),
-        Some(s) => s.clone(),
-    }
-}
-
 // ================= CSV (parse persis mesin JS) =================
 
 /// api.detectDelim JS: hitung kandidat di baris pertama; bila semua 0,
@@ -512,9 +497,22 @@ pub fn find_col(headers: &[String], candidates: &[&str]) -> Option<String> {
     None
 }
 
-/// Ambil sel: kolom None (tidak ditemukan) -> None; sel short-row -> None.
-fn cell<'a>(row: &'a HashMap<String, Option<String>>, col: &Option<String>) -> Option<&'a Option<String>> {
-    col.as_ref().and_then(|c| row.get(c))
+/// v3.7 (Fase 2 batch-4): find_col versi INDEKS — semantik sama persis
+/// (trim+lowercase, kandidat berurutan, nama duplikat: TERAKHIR menang,
+/// cermin peta norm yang tertimpa) tetapi mengembalikan posisi kolom
+/// supaya sel diakses lewat indeks (pstr_idx/nstr_idx) tanpa peta
+/// per-baris seperti versi CsvTable lawas.
+pub fn find_col_idx(headers: &[String], candidates: &[&str]) -> Option<usize> {
+    let mut norm: HashMap<String, usize> = HashMap::new();
+    for (i, h) in headers.iter().enumerate() {
+        norm.insert(h.trim().to_lowercase(), i);
+    }
+    for c in candidates {
+        if let Some(&i) = norm.get(&c.trim().to_lowercase()) {
+            return Some(i);
+        }
+    }
+    None
 }
 
 // ================= penulis CSV (persis Python csv utf-8-sig + CRLF) =================
@@ -750,68 +748,153 @@ pub fn process_line00(inp: &Line00Input) -> Result<Line00Output, Line00Error> {
         log.push(format!("[Step {}/{}] {}", n, TOTAL, label));
     };
 
+    // v3.7 (Fase 2 batch-4): pembacaan STREAMING (read_csv_stream /
+    // CsvDictIter v2.4) menggantikan read_csv_auto yang mematerialisasi
+    // SATU HashMap PER BARIS untuk seluruh isi tiap file (terukur 76 MB
+    // hanya untuk tiga pembacaan ini @30 ribu baris; lihat tabel 1e):
+    // - Minor & hrgbeli: kamus (minor_dict/hrg_dict) dibangun LANGSUNG
+    //   dari baris yang lewat — matriks antara tidak pernah materialis;
+    //   jumlah baris dihitung pada saat pass (log "✓ N baris" tetap).
+    // - Lpp: barisnya dikonsumsi JOIN di step 9 tetapi jumlah barisnya
+    //   dibutuhkan log step 2 — disimpan SEKALI sebagai matriks ringan
+    //   Vec<Vec<String>> (tanpa peta per baris; ~4x lebih hemat).
+    // - ketplu/pluline00: streaming (step 7/8 di bawah).
+    // Semantik sel PERSIS: kolom tak ada / baris pendek -> "None" (PStr)
+    // atau "" (NStr) — pstr_idx/nstr_idx meniru pstr(cell(...)) lawas.
+
     step(&mut log, 1, "Membaca Minor.csv...");
-    let minor = match read_csv_auto(&inp.minor.text, &inp.minor.name) {
-        Ok(t) => t,
-        Err(e) => return Err(Line00Error { message: e, log }),
-    };
+    let m_h: Vec<String>;
+    let mut minor_dict: HashMap<String, (String, String, String, String)> = HashMap::new();
+    let minor_n;
+    {
+        let it = match read_csv_stream(&inp.minor.text, &inp.minor.name) {
+            Ok(it) => it,
+            Err(e) => return Err(Line00Error { message: e, log }),
+        };
+        m_h = it.headers.clone();
+        let i_plu = find_col_idx(&m_h, &["PLU", "PRDCD", "PRD", "KODE"]);
+        let i_plan = find_col_idx(&m_h, &["PLANOGRAM", "LOKASI", "LOK", "LT"]);
+        let i_type = find_col_idx(&m_h, &["TYPE_RAK", "TYPERAK", "TYPE", "TIPE"]);
+        let i_frac = find_col_idx(&m_h, &["FRACTION", "FRAC"]);
+        let i_tok = find_col_idx(&m_h, &["MINOR_TOKO", "MINORTOKO", "MTOKO", "MINOR"]);
+        let mut n = 0usize;
+        for row in it {
+            n += 1;
+            // lawas: f(col) = col.tidak_ada ? "" : PStr(sistem).trim()
+            let f = |idx: &Option<usize>| -> String {
+                match idx {
+                    None => String::new(),
+                    Some(_) => pstr_idx(&row, *idx).trim().to_string(),
+                }
+            };
+            let plu = norm_plu(&pstr_idx(&row, i_plu));
+            if plu.is_empty() {
+                continue;
+            }
+            minor_dict.entry(plu).or_insert_with(|| {
+                (f(&i_plan), f(&i_type), f(&i_frac), f(&i_tok))
+            });
+        }
+        minor_n = n;
+    }
     log.push(format!(
         "   \u{2713} {} baris ({}s)",
-        num_fmt(minor.rows.len() as f64),
+        num_fmt(minor_n as f64),
         secs_str(&t0)
     ));
 
     step(&mut log, 2, "Membaca Lpp.csv...");
-    let lpp = match read_csv_auto(&inp.lpp.text, &inp.lpp.name) {
-        Ok(t) => t,
-        Err(e) => return Err(Line00Error { message: e, log }),
-    };
+    let l_h: Vec<String>;
+    let mut lpp_rows: Vec<Vec<String>> = Vec::new();
+    {
+        let it = match read_csv_stream(&inp.lpp.text, &inp.lpp.name) {
+            Ok(it) => it,
+            Err(e) => return Err(Line00Error { message: e, log }),
+        };
+        l_h = it.headers.clone();
+        for row in it {
+            lpp_rows.push(row);
+        }
+    }
     log.push(format!(
         "   \u{2713} {} baris ({}s)",
-        num_fmt(lpp.rows.len() as f64),
+        num_fmt(lpp_rows.len() as f64),
         secs_str(&t0)
     ));
 
     step(&mut log, 3, "Membaca hrgbeli.csv...");
-    let hrg = match read_csv_auto(&inp.hrgbeli.text, &inp.hrgbeli.name) {
-        Ok(t) => t,
-        Err(e) => return Err(Line00Error { message: e, log }),
-    };
+    let h_h: Vec<String>;
+    let mut hrg_dict: HashMap<String, (String, String)> = HashMap::new();
+    let hrg_n;
+    {
+        let it = match read_csv_stream(&inp.hrgbeli.text, &inp.hrgbeli.name) {
+            Ok(it) => it,
+            Err(e) => return Err(Line00Error { message: e, log }),
+        };
+        h_h = it.headers.clone();
+        let i_pd = find_col_idx(&h_h, &["PRDCD", "PLU", "PRD", "KODE"]);
+        let i_kdsb = find_col_idx(&h_h, &["KDSB"]);
+        let i_frac = find_col_idx(&h_h, &["FRAC", "FRACTION"]);
+        let mut n = 0usize;
+        for row in it {
+            n += 1;
+            let plu = norm_plu(&pstr_idx(&row, i_pd));
+            if plu.is_empty() {
+                continue;
+            }
+            let kdsb_v = pstr_idx(&row, i_kdsb).trim().to_string();
+            let frac_h = match i_frac {
+                Some(_) => pstr_idx(&row, i_frac).trim().to_string(),
+                None => String::new(),
+            };
+            match hrg_dict.get_mut(&plu) {
+                None => {
+                    hrg_dict.insert(plu, (kdsb_v, frac_h));
+                }
+                Some(existing) => {
+                    if existing.0.is_empty() && !kdsb_v.is_empty() {
+                        existing.0 = kdsb_v;
+                    }
+                    if existing.1.is_empty() && !frac_h.is_empty() {
+                        existing.1 = frac_h;
+                    }
+                }
+            }
+        }
+        hrg_n = n;
+    }
     log.push(format!(
         "   \u{2713} {} baris ({}s)",
-        num_fmt(hrg.rows.len() as f64),
+        num_fmt(hrg_n as f64),
         secs_str(&t0)
     ));
 
-    if lpp.rows.is_empty() {
+    if lpp_rows.is_empty() {
         return Err(Line00Error { message: "Lpp.csv kosong.".to_string(), log });
     }
-    if minor.rows.is_empty() {
+    if minor_n == 0 {
         return Err(Line00Error { message: "Minor.csv kosong.".to_string(), log });
     }
-    if hrg.rows.is_empty() {
+    if hrg_n == 0 {
         return Err(Line00Error { message: "hrgbeli.csv kosong.".to_string(), log });
     }
 
     step(&mut log, 4, "Validasi kolom wajib...");
-    let m_h = &minor.headers;
-    let l_h = &lpp.headers;
-    let h_h = &hrg.headers;
-    let m_plu = find_col(m_h, &["PLU", "PRDCD", "PRD", "KODE"]);
-    let m_plan = find_col(m_h, &["PLANOGRAM", "LOKASI", "LOK", "LT"]);
-    let m_type = find_col(m_h, &["TYPE_RAK", "TYPERAK", "TYPE", "TIPE"]);
-    let m_frac = find_col(m_h, &["FRACTION", "FRAC"]);
-    let m_tok = find_col(m_h, &["MINOR_TOKO", "MINORTOKO", "MTOKO", "MINOR"]);
-    let l_plu = find_col(l_h, &["PLU", "PRDCD", "PRD", "KODE"]);
-    let l_desc = find_col(l_h, &["DESC2", "DESKRIPSI", "DESC", "DESCRIPTION", "NAMA_BARANG", "NAMABARANG", "NAMA"]);
-    let l_ptag = find_col(l_h, &["PTAG", "TAG", "PRICE_TAG", "PRICETAG"]);
-    let l_qty = find_col(l_h, &["QTY_LPP", "TOTAL", "QTY", "LPP"]);
-    let l_g34 = find_col(l_h, &["G034"]);
-    let l_g39 = find_col(l_h, &["G139"]);
-    let l_g51 = find_col(l_h, &["G251"]);
-    let h_pd = find_col(h_h, &["PRDCD", "PLU", "PRD", "KODE"]);
-    let h_kdsb = find_col(h_h, &["KDSB"]);
-    let h_frac = find_col(h_h, &["FRAC", "FRACTION"]);
+    // v3.7: header ditangkap dari iterator streaming (m_h/l_h/h_h di
+    // atas) — find_col bekerja pada nama asli seperti lawas.
+    let m_plu = find_col(&m_h, &["PLU", "PRDCD", "PRD", "KODE"]);
+    let m_plan = find_col(&m_h, &["PLANOGRAM", "LOKASI", "LOK", "LT"]);
+    let m_type = find_col(&m_h, &["TYPE_RAK", "TYPERAK", "TYPE", "TIPE"]);
+    let m_frac = find_col(&m_h, &["FRACTION", "FRAC"]);
+    let m_tok = find_col(&m_h, &["MINOR_TOKO", "MINORTOKO", "MTOKO", "MINOR"]);
+    let l_plu = find_col(&l_h, &["PLU", "PRDCD", "PRD", "KODE"]);
+    let l_desc = find_col(&l_h, &["DESC2", "DESKRIPSI", "DESC", "DESCRIPTION", "NAMA_BARANG", "NAMABARANG", "NAMA"]);
+    let l_ptag = find_col(&l_h, &["PTAG", "TAG", "PRICE_TAG", "PRICETAG"]);
+    let l_qty = find_col(&l_h, &["QTY_LPP", "TOTAL", "QTY", "LPP"]);
+    let l_g34 = find_col(&l_h, &["G034"]);
+    let h_pd = find_col(&h_h, &["PRDCD", "PLU", "PRD", "KODE"]);
+    let h_kdsb = find_col(&h_h, &["KDSB"]);
+    let h_frac = find_col(&h_h, &["FRAC", "FRACTION"]);
 
     let mut missing_minor: Vec<&str> = Vec::new();
     if m_plu.is_none() {
@@ -906,27 +989,12 @@ pub fn process_line00(inp: &Line00Input) -> Result<Line00Output, Line00Error> {
     step(
         &mut log,
         5,
-        &format!("Membangun kamus Minor ({} baris)...", num_fmt(minor.rows.len() as f64)),
+        &format!("Membangun kamus Minor ({} baris)...", num_fmt(minor_n as f64)),
     );
     let t5 = Instant::now();
-    let mut minor_dict: HashMap<String, (String, String, String, String)> = HashMap::new();
-    for row in &minor.rows {
-        let plu = norm_plu(&pstr(cell(row, &m_plu).unwrap_or(&None)));
-        if plu.is_empty() {
-            continue;
-        }
-        minor_dict.entry(plu).or_insert_with(|| {
-            // JS: mFrac ? PStr(row[mFrac]).trim() : "" — kolom tak ada -> ""
-            // (PStr(null)="None" hanya berlaku bila kolom ada tapi baris pendek)
-            let f = |col: &Option<String>| -> String {
-                match col {
-                    None => String::new(),
-                    Some(_) => pstr(cell(row, col).unwrap_or(&None)).trim().to_string(),
-                }
-            };
-            (f(&m_plan), f(&m_type), f(&m_frac), f(&m_tok))
-        });
-    }
+    // v3.7 (Fase 2 batch-4): kamus sudah dibangun SEKALI lewat pass
+    // streaming di step 1 (minor_dict) — tidak ada pass kedua; label &
+    // angka log identik.
     log.push(format!(
         "   \u{2713} {} PLU unik ({}s)",
         num_fmt(minor_dict.len() as f64),
@@ -936,34 +1004,9 @@ pub fn process_line00(inp: &Line00Input) -> Result<Line00Output, Line00Error> {
     step(
         &mut log,
         6,
-        &format!("Membangun kamus hrgbeli ({} baris)...", num_fmt(hrg.rows.len() as f64)),
+        &format!("Membangun kamus hrgbeli ({} baris)...", num_fmt(hrg_n as f64)),
     );
     let t6 = Instant::now();
-    let mut hrg_dict: HashMap<String, (String, String)> = HashMap::new();
-    for row in &hrg.rows {
-        let plu = norm_plu(&pstr(cell(row, &h_pd).unwrap_or(&None)));
-        if plu.is_empty() {
-            continue;
-        }
-        let kdsb_v = pstr(cell(row, &h_kdsb).unwrap_or(&None)).trim().to_string();
-        let frac_h = match &h_frac {
-            Some(_) => pstr(cell(row, &h_frac).unwrap_or(&None)).trim().to_string(),
-            None => String::new(),
-        };
-        match hrg_dict.get_mut(&plu) {
-            None => {
-                hrg_dict.insert(plu, (kdsb_v, frac_h));
-            }
-            Some(existing) => {
-                if existing.0.is_empty() && !kdsb_v.is_empty() {
-                    existing.0 = kdsb_v;
-                }
-                if existing.1.is_empty() && !frac_h.is_empty() {
-                    existing.1 = frac_h;
-                }
-            }
-        }
-    }
     let kdsb_terisi = hrg_dict.values().filter(|(k, _)| !k.is_empty()).count();
     log.push(format!(
         "   \u{2713} {} PRDCD unik, {} dengan KDSB ({}s)",
@@ -975,22 +1018,25 @@ pub fn process_line00(inp: &Line00Input) -> Result<Line00Output, Line00Error> {
     step(&mut log, 7, "Membangun kamus ketplu...");
     let mut ket_dict: HashMap<String, String> = HashMap::new();
     if let Some(ket_text) = &inp.ketplu_text {
-        let kp = parse_csv_dict(ket_text, detect_delim(&ket_text.chars().take(8192).collect::<String>()));
-        if let Some(kp) = kp {
-            let kp_plu = find_col(&kp.headers, &["PLU"]);
-            let kp_ket = find_col(&kp.headers, &["KETERANGAN", "KET"]);
-            if let (Some(kp_plu), Some(kp_ket)) = (kp_plu, kp_ket) {
-                for row in &kp.rows {
-                    let raw = nstr(cell(row, &Some(kp_plu.clone())).unwrap_or(&None))
-                        .trim()
-                        .to_string();
+        // v3.7 (Fase 2 batch-4): streaming — bila file tanpa header valid
+        // kamus tetap kosong TANPA error (idem parse_csv_dict -> None
+        // lawas); sel pendek -> "" (NStr).
+        let sample: String = ket_text.chars().take(8192).collect();
+        let delim = detect_delim(&sample);
+        if let Some(it) = CsvDictIter::new(ket_text, delim) {
+            // find_col_idx = semantik find_col lawas (trim+lowercase) —
+            // lebih tepat daripada CsvDictIter::find_col (js_trim) untuk
+            // meniru lawas secara persis.
+            let i_plu = find_col_idx(&it.headers, &["PLU"]);
+            let i_ket = find_col_idx(&it.headers, &["KETERANGAN", "KET"]);
+            if let (Some(i_plu), Some(i_ket)) = (i_plu, i_ket) {
+                for row in it {
+                    let raw = nstr_idx(&row, Some(i_plu)).trim().to_string();
                     if raw.is_empty() {
                         continue;
                     }
                     let km = norm_plu(&raw);
-                    let ket = nstr(cell(row, &Some(kp_ket.clone())).unwrap_or(&None))
-                        .trim()
-                        .to_string();
+                    let ket = nstr_idx(&row, Some(i_ket)).trim().to_string();
                     if !km.is_empty() && !ket_dict.contains_key(&km) {
                         ket_dict.insert(km, ket);
                     }
@@ -1008,26 +1054,43 @@ pub fn process_line00(inp: &Line00Input) -> Result<Line00Output, Line00Error> {
     step(&mut log, 8, "Membangun kamus pluline00...");
     let mut pluline_dict: HashMap<String, String> = HashMap::new();
     if let Some(pl_text) = &inp.pluline00_text {
-        let pr = parse_csv(pl_text, detect_delim(&pl_text.chars().take(8192).collect::<String>()));
-        if !pr.is_empty() {
-            let fc = pr[0]
-                .first()
-                .map(|s| s.trim().to_lowercase())
-                .unwrap_or_default();
-            let st = if fc == "plu" { 1 } else { 0 };
-            for rr in pr.iter().skip(st) {
-                if rr.is_empty() {
-                    continue;
-                }
-                let praw = rr[0].trim().to_string();
-                if praw.is_empty() {
-                    continue;
-                }
-                let pm = norm_plu(&praw);
-                if !pm.is_empty() && !pluline_dict.contains_key(&pm) {
-                    pluline_dict.insert(pm, praw);
-                }
+        // v3.7 (Fase 2 batch-4): streaming CsvRowIter (semantik parse_csv
+        // — baris kosong dilewati iterator; matriks penuh tak dibangun).
+        // Baris pertama hanya dilewati bila sel pertamanya "plu" (header);
+        // selain itu baris pertama TETAP data — idem skip(st) lawas.
+        let sample: String = pl_text.chars().take(8192).collect();
+        let delim = detect_delim(&sample);
+        let mut it = CsvRowIter::new(pl_text, delim);
+        let first = it.next();
+        let ada = first.is_some();
+        let fc = first
+            .as_ref()
+            .and_then(|r| r.first())
+            .map(|s| s.trim().to_lowercase())
+            .unwrap_or_default();
+        let skip_header = fc == "plu";
+        let mut proses = |rr: &[String]| {
+            if rr.is_empty() {
+                return;
             }
+            let praw = rr[0].trim().to_string();
+            if praw.is_empty() {
+                return;
+            }
+            let pm = norm_plu(&praw);
+            if !pm.is_empty() && !pluline_dict.contains_key(&pm) {
+                pluline_dict.insert(pm, praw);
+            }
+        };
+        if !skip_header {
+            if let Some(rr) = &first {
+                proses(rr);
+            }
+        }
+        for rr in it {
+            proses(&rr);
+        }
+        if ada {
             log.push(format!(
                 "   \u{2713} {} PLU akan dikeluarkan",
                 num_fmt(pluline_dict.len() as f64)
@@ -1044,10 +1107,19 @@ pub fn process_line00(inp: &Line00Input) -> Result<Line00Output, Line00Error> {
         9,
         &format!(
             "LEFT JOIN LPP dengan Minor & hrgbeli ({} baris)...",
-            num_fmt(lpp.rows.len() as f64)
+            num_fmt(lpp_rows.len() as f64)
         ),
     );
     let t9 = Instant::now();
+    // v3.7 (Fase 2 batch-4): indeks kolom LPP (semantik find_col lawas)
+    // — sel diakses lewat pstr_idx pada matriks ringan lpp_rows.
+    let i_l_plu = find_col_idx(&l_h, &["PLU", "PRDCD", "PRD", "KODE"]);
+    let i_l_desc = find_col_idx(&l_h, &["DESC2", "DESKRIPSI", "DESC", "DESCRIPTION", "NAMA_BARANG", "NAMABARANG", "NAMA"]);
+    let i_l_ptag = find_col_idx(&l_h, &["PTAG", "TAG", "PRICE_TAG", "PRICETAG"]);
+    let i_l_qty = find_col_idx(&l_h, &["QTY_LPP", "TOTAL", "QTY", "LPP"]);
+    let i_l_g34 = find_col_idx(&l_h, &["G034"]);
+    let i_l_g39 = find_col_idx(&l_h, &["G139"]);
+    let i_l_g51 = find_col_idx(&l_h, &["G251"]);
     let mut prodmast: Vec<Baris> = Vec::new();
     let mut prddd: Vec<Baris> = Vec::new();
     let mut plu_unik: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -1056,34 +1128,39 @@ pub fn process_line00(inp: &Line00Input) -> Result<Line00Output, Line00Error> {
     let (mut kd_c, mut kd_t) = (0usize, 0usize);
     let (mut fr_c, mut fr_t) = (0usize, 0usize);
     let (mut mt_c, mut mt_t) = (0usize, 0usize);
-    for row in &lpp.rows {
-        let plu_asli = pstr(cell(row, &l_plu).unwrap_or(&None)).trim().to_string();
+    for row in &lpp_rows {
+        // lawas: pstr(cell(row, &l_plu).unwrap_or(&None)) — kolom tak
+        // ada / baris pendek -> "None"; kolom tak ada (l_desc dll.) ->
+        // "" (guard match). pstr_idx meniru keduanya secara persis.
+        let plu_asli = pstr_idx(row, i_l_plu).trim().to_string();
         let plu = norm_plu(&plu_asli);
-        let desc2 = match &l_desc {
-            Some(_) => pstr(cell(row, &l_desc).unwrap_or(&None)).trim().to_string(),
+        let desc2 = match i_l_desc {
+            Some(_) => pstr_idx(row, i_l_desc).trim().to_string(),
             None => String::new(),
         };
-        let ptag = match &l_ptag {
-            Some(_) => pstr(cell(row, &l_ptag).unwrap_or(&None)).trim().to_string(),
+        let ptag = match i_l_ptag {
+            Some(_) => pstr_idx(row, i_l_ptag).trim().to_string(),
             None => String::new(),
         };
         let mut qty = String::new();
-        if l_qty.is_some() {
-            qty = pstr(cell(row, &l_qty).unwrap_or(&None)).trim().to_string();
+        if i_l_qty.is_some() {
+            qty = pstr_idx(row, i_l_qty).trim().to_string();
         }
-        if qty.is_empty() && l_g34.is_some() {
-            let g = |col: &Option<String>| -> f64 {
-                if col.is_none() {
-                    return 0.0;
+        if qty.is_empty() && i_l_g34.is_some() {
+            let g = |idx: &Option<usize>| -> f64 {
+                match idx {
+                    None => 0.0,
+                    Some(_) => {
+                        let v = pstr_idx(row, *idx);
+                        let v = v.trim();
+                        if v.is_empty() {
+                            return 0.0;
+                        }
+                        to_number(v)
+                    }
                 }
-                let v = pstr(cell(row, col).unwrap_or(&None));
-                let v = v.trim();
-                if v.is_empty() {
-                    return 0.0;
-                }
-                to_number(v)
             };
-            let tot = g(&l_g34) + g(&l_g39) + g(&l_g51);
+            let tot = g(&i_l_g34) + g(&i_l_g39) + g(&i_l_g51);
             qty = format_js_qty(tot);
         }
         plu_unik.insert(plu.clone());

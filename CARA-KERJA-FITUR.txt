@@ -156,6 +156,17 @@ permanen. Tanggal proses format DD/MM/YYYY. Input MINOR, LPP,
 HRGBELI bisa diisi otomatis dari 3 slot file SUMBER (tombol
 AMBIL DARI SUMBER).
 
+v3.7 (PERFORMA): Minor.csv, hrgbeli.csv, ketplu dan pluline00
+dibaca STREAMING - kamus (dict) langsung dibangun dari baris
+yang lewat, tanpa salinan penuh per file; Lpp.csv disimpan
+sebagai matriks ringan (jumlah barisnya dipakai log & join).
+Pengukuran dataset uji tetap 30 ribu baris (tabel 1e
+BLUEPRINT-STATUS): waktu ~0,37 dtk -> ~0,25 dtk (1,5x lebih
+cepat) dan puncak memori 143 MB -> 95 MB (turun ±33%); sisa
+adalah ukuran data hasil itu sendiri (prodmast/prdDD + 4 file
+keluaran). HASIL TIDAK BERUBAH: isi file keluaran & log persis
+sama (uji golden-vector byte-per-byte + log identik).
+
 7. PERUBAHAN FRAC
 -----------------
 Membaca folder output\YYBLN (mis. 2611) berisi prdDD.csv hasil

@@ -135,7 +135,7 @@ lokal vs runner CI akan beda; catat lingkungan saat membandingkan):
 
 | Fitur | Baris data | Waktu proses (ms) | Peak RSS VmHWM (KB) | Hasil (byte) |
 |---|---|---|---|---|
-| line00 | 30.000 | 365,5 | 142.016 | 4.346.509 |
+| line00 | 30.000 | **253,6 (v3.7)** | **94.736 (v3.7)** | 4.346.509 |
 | kkso | 30.000 | **260,0 (v3.6)** | **49.217 (v3.6)** | 8.881.861 |
 | dpddup | 30.000 | **366,4 (v3.5)** | **48.424 (v3.5)** | 7.909.667 |
 | expdate | 30.000 | **588,7 (v3.6)** | **185.879 (v3.6)** | 4.836.758 |
@@ -165,6 +165,21 @@ itu: serialisasi LANGSUNG dari struct (Serialize) ke bytes JSON —
 pohon tidak pernah dibangun; isi JSON setara (dijaga uji kesetaraan
 baru + golden-vector). Pola sama kemungkinan besar berlaku pada
 kkso (216 MB) & expdate (220 MB) — kandidat batch berikutnya.
+
+Angka `line00` versi v3.2–v3.6: ~365–372 ms / ~142.016 KB — sesudah
+v3.7 (Fase 2 batch-4): **253,6 ms / 94.736 KB / 4.346.509 byte** —
+1,5x lebih cepat, puncak RSS turun ±33%, isi file keluaran & log
+IDENTIK (golden-vector byte-per-byte + log identik). Perubahan:
+Minor/hrgbeli/ketplu/pluline00 dibaca STREAMING (read_csv_stream /
+CsvDictIter / CsvRowIter — kamus dibangun langsung dari baris yang
+lewat; read_csv_auto lawas mematerialisasi HashMap PER BARIS per
+file: terukur 76 MB hanya untuk tiga pembacaan awal); Lpp disimpan
+sebagai matriks ringan Vec<Vec<String>> (jumlah barisnya dibutuhkan
+log step 2 & label step 9 sebelum join — matriks ~4x lebih hemat
+dari peta per baris); helper baru find_col_idx (semantik find_col,
+versi indeks — duplikat kolom tetap TERAKHIR menang). Sisa 95 MB =
+ukuran data itu sendiri (input 4 file + prodmast/prdDD + 4 file
+keluaran ×2 salinan selama perakitan).
 
 Angka `kkso` versi v3.2–v3.5: ~701–713 ms / ~216.016 KB — sesudah
 v3.6 (Fase 2 batch-3): **260,0 ms / 49.217 KB / 8.881.861 byte** —
@@ -198,9 +213,11 @@ Pengamatan awal untuk Fase 2 (Performance):
   SELESAI di v3.6 (Fase 2 batch-3): kkso streaming+serialisasi
   langsung (49 MB); expdate sel-teks+serialisasi langsung+drop
   pohon (186 MB, sisa = ukuran data hasil itu sendiri).
-- Yang tersisa di tabel 1e tanpa angka baru: line00 (142 MB /
-  365 ms) & perubahan (33 MB) — line00 satu-satunya >100 MB;
-  kandidat Fase 2 lanjutan bila mau digenjot lagi.
+- ~~line00 (142 MB — terakhir >100 MB)~~ — SELESAI di v3.7
+  (Fase 2 batch-4): streaming kamus-langsung + matriks Lpp ringan
+  (95 MB; sisa = ukuran data itu sendiri).
+- Semua mesin CSV besar di tabel 1e kini sudah dioptimalkan;
+  yang tersisa tanpa angka baru hanya perubahan (33 MB — kecil).
 - Bila menambah baris dataset/parameter benchmark, angka acuan tabel
   ini WAJIB dicatat ulang (definisi benchmark berubah).
 
@@ -212,7 +229,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 |---|---|---|---|
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback | COMPLETED (T1–T7, T11); sisa PLANNED (T12 delegasi login frontend) | v2.98–v3.01, v3.3 |
-| 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD DOUBLE (v3.5), batch-3 KKSO+EXPDATE (v3.6) SELESAI; sisa: line00 / konkurensi / cache / UI | v3.4–v3.6 |
+| 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD DOUBLE (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) SELESAI — SEMUA mesin CSV besar di tabel 1e kini streaming; sisa: konkurensi / cache / UI (non-mesin) | v3.4–v3.7 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
 | 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | PLANNED (T8, T10) | — |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
@@ -254,11 +271,17 @@ TRNH-DBF di itb_flow) wajib hijau sebelum rilis tiap batch.
    KksoDictIter streaming bersama + drop pohon JSON permintaan di
    KEEMPAT handler fitur (kkso/expdate/dpddup/itb) — pola produksi
    kini tercermin di benchmark.
-9. Fase 2 lanjutan (bertahap, satu batch per rilis): line00 (142 MB —
-   tersisa satu-satunya >100 MB) ATAU T12 (delegasi login frontend,
-   sisa Fase 1) — urutan menunggu prioritas pemilik.
+9. ~~Fase 2 lanjutan: line00 (142 MB — terakhir >100 MB)~~ — SELESAI
+   di v3.7 (Fase 2 batch-4): streaming kamus-langsung untuk Minor/
+   hrgbeli/ketplu/pluline00 + matriks Lpp ringan (95 MB) — seluruh
+   mesin CSV di tabel 1e kini streaming.
+10. Berikutnya (satu batch per rilis): T12 delegasi login frontend
+    (sisa Fase 1 — frontend mendelegasikan verifikasi ke sesi backend
+    lalu hash lawas dihapus) ATAU aspek non-mesin Fase 2 (konkurensi/
+    cache/UI) — urutan menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.7 — Fase 2 batch-4: optimalisasi LINE00 (lihat 1e).
 - v3.6 — Fase 2 batch-3: optimalisasi KKSO & EXPDATE (lihat 1e).
 - v3.5 — Fase 2 batch-2: optimalisasi DPD DOUBLE (lihat 1e).
 - v3.4 — Fase 2 batch-1: optimalisasi ITB (lihat 1e).
