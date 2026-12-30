@@ -453,3 +453,15 @@ PEMULIHAN bila migrasi bermasalah: tutup aplikasi, salin isi
 <file>.pra-migrasi kembali menggantikan <file>, nyalakan lagi.
 Migrasi pertama (v0 -> v1, config.json): token bot Telegram
 yang masih polos langsung terproteksi DPAPI saat istirahat.
+
+16. VERSI SKEMA INDEXEDDB (v3.15)
+----------------------------------
+Penyimpanan riwayat di aplikasi (IndexedDB browser) kini punya
+versi skema EKSPLISIT. Sekali setelah pembaruan ke v3.15, database
+lokat otomatis migrasi ke versi 10 (store "meta" ditambahkan; data
+lama TIDAK disentuh — store riwayat Anda tetap utuh). Migrasi
+berikutnya dicatat satu per satu di kode (peta migrasi), dan versi
+skema tersimpan DI DALAM database itu sendiri. Impor/proses ulang
+tidak membuat duplikasi: hasil per tanggal menimpa tanggal yang
+sama, file sumber menimpa nama yang sama, slot menimpa slot yang
+sama (yang menambah hanya riwayat BACKUP upload — memang disengaja).

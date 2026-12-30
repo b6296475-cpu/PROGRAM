@@ -100,9 +100,14 @@ blanking, race, pemulihan reset).
   {versiSkema, users:[{u,s(garam),fp(sidik jari h lawas),h}]},
   diturunkan otomatis saat login sah.
 - deteksi.json (host): hasil deteksi pendukung + dilaporkan + coba.
-- IndexedDB frontend (DB v9): store schedule/pbro/monitoring/itb
-  (riwayat hasil per tanggal), settings, sumber (9 slot file + bytes),
-  sumberlog. Migrasi skema di openDB().
+- IndexedDB frontend (DB v10, skema eksplisit v3.15): store
+  schedule/pbro/monitoring/itb (riwayat hasil per tanggal "date:<tgl>"
+  — timpa, tanpa duplikat), settings, sumber (9 slot file + bytes,
+  kunci slot), sumberlog, + meta v3.15 (penanda versi skema di dalam
+  database, ditulis atomik saat upgrade). Migrasi eksplisit: peta
+  DB_MIGRASI per versi (9: itb; 10: meta) + jaring pengaman store inti
+  pra-v3.15 + riwayat versi di komentar DB_VERSION; dijaga uji statis
+  tests/frontend_skema.rs.
 - Folder data: Hasil_Proses\<MODUL>\<tanggal>.json; Data_Diproses\...;
   BACKUP\ (per-nama-file + TRNH-BULANAN per bulan); riwayat_backup.csv;
   laporan\, cetak\, output\ (CSV/XLSX hasil).
@@ -244,7 +249,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 | 0 — Baseline | Inventaris endpoint/autentikasi/data/temuan/benchmark | COMPLETED (dokumen ini + benchmark 1e) | v2.98, v3.2 |
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback, delegasi login + hapus hash lawas | **COMPLETED SELURUHNYA (T1–T7, T11, T12)** | v2.98–v3.01, v3.3, v3.8 |
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) mesin CSV selesai; batch-5 ANTREAN KERJA BERAT (v3.9, §3.2 job queue) selesai; sisa: profil rilis / cache-evaluasi / worker frontend (non-inti) | v3.4–v3.7, v3.9 |
-| 3 — Architecture/Data | Modularisasi, repository layer, migrasi | IN_PROGRESS — batch-1 v3.13 lapisan penyimpanan host; batch-2 v3.14 modularisasi api.rs (1993 baris -> router mod.rs 468 + 7 modul keluarga: sesi/berkas/pembaruan/otp/cache/deteksi/mesin; pindah apa adanya, 213 uji tetap hijau); sisa: skema IndexedDB frontend, audit impor-ulang tanpa duplikasi | v3.13, v3.14 |
+| 3 — Architecture/Data | Modularisasi, repository layer, migrasi | IN_PROGRESS — batch-1 v3.13 lapisan penyimpanan host; batch-2 v3.14 modularisasi api.rs; batch-3 v3.15 skema IndexedDB eksplisit + audit impor-ulang; sisa non-inti: audit import pipeline lain bila ada kebutuhan | v3.13–v3.15 |
 | 4 — Automation | Updater tanda tangan, backup terjadwal/retensi, CI least-privilege | COMPLETED SELURUHNYA (T10 v3.10; T8 v3.11 — audit T1-T12 tertutup; backup terjadwal §3.5 v3.12) | v3.10–v3.12 |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
 
@@ -261,8 +266,13 @@ SHA-256, retensi, integritas & bangun ulang) + unit src/backup.rs
 src/store.rs (6 uji: tulis atomik, migrasi sukses/gagal/sudah-
 terkini, langkah token dpapi, muat config lawas) +
 tests/store_flow.rs (1 uji: migrasi skema ujung-ke-ujung di server
-nyata + tanpa migrasi ulang + cap sesi-sandi).
-Semua 29 suite (213 uji) wajib hijau sebelum rilis tiap batch.
+nyata + tanpa migrasi ulang + cap sesi-sandi) + tests/frontend_skema.rs
+(3 uji statis: skema IndexedDB eksplisit — DB_VERSION/DB_STORES/peta
+migrasi/validasi/meta atomik; store MODULES konsisten DB_STORES;
+audit impor-ulang tanpa duplikasi — riwayat "date:", Hasil_Proses per
+tanggal create:true, Data_Diproses per nama, manifest per kunci slot,
+backup uniqueName = riwayat disengaja).
+Semua 30 suite (216 uji) wajib hijau sebelum rilis tiap batch.
 
 ## 3. Rencana batch berikutnya (urut, satu batch per rilis)
 
@@ -343,13 +353,26 @@ Semua 29 suite (213 uji) wajib hijau sebelum rilis tiap batch.
     escape di sumber). Tidak ada patch yang menulis ulang (0 dipasang)
     — aman; verifikasi sebenarnya tetap di uji CI (link_flow/
     update_flow), sesuai catatan patch v2.91 sendiri.
-17. Berikutnya (satu batch per rilis): Fase 3 batch-3 (versi skema
-    IndexedDB frontend / audit impor-ulang tanpa duplikasi) ATAU
-    Fase 5 Interface (Health Center / Diagnostic Center — bahan
-    status backup/versions/jobQueue kini tersedia di API) — urutan
-    menunggu prioritas pemilik.
+17. ~~Fase 3 batch-3: versi skema IndexedDB frontend + audit
+    impor-ulang tanpa duplikasi~~ — SELESAI di v3.15: skema IndexedDB
+    kini EKSPLISIT (DB_VERSION 9→10; peta migrasi DB_MIGRASI per versi;
+    store meta penanda versi di dalam database, ditulis atomik di
+    transaksi upgrade; validasi store-setelah-buka; riwayat versi
+    terdokumentasi). AUDIT impor-ulang: seluruh jalur impor ternyata
+    sudah berkunci-idempoten BY DESIGN (riwayat "date:<tanggal>",
+    Hasil_Proses <tanggal>.json timpa, Data_Diproses per-nama timpa,
+    manifest slot per kunci; satu-satunya yang menambah = backup upload
+    via uniqueName = riwayat yang MEMANG disengaja, bukan duplikasi) —
+    hasil audit dipatri lewat uji statis tests/frontend_skema.rs
+    (pola kunci berubah tanpa sengaja = uji merah).
+18. Berikutnya (satu batch per rilis): Fase 5 Interface — Health
+    Center / Diagnostic Center (bahan status backup/versions/jobQueue
+    kini tersedia di API; endpoint baru kini tinggal satu baris router
+    + satu modul keluarga) — ATAU sisa audit Fase 3 bila ada temuan
+    baru; urutan menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.15 — Fase 3 batch-3: skema IndexedDB eksplisit + audit impor-ulang tanpa duplikasi.
 - v3.14 — Fase 3 batch-2: modularisasi api.rs (router + 7 modul keluarga; tanpa perubahan perilaku).
 - v3.13 — Fase 3 batch-1: lapisan penyimpanan host + versi skema + migrasi tervalidasi.
 - v3.12 — Fase 4 §3.5: backup host terjadwal + retensi + uji pemulihan (FASE 4 SELURUHNYA SELESAI).

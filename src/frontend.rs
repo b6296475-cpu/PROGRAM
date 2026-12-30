@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.14">
+<meta name="npb-version" content="v3.15">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3709,7 +3709,18 @@ body .npbModal button.npbPrim:hover:not(:disabled){transform:translateY(-1px)}
 </script>
 <script>
 "use strict";
-const DB_NAME="JadwalSyncOfflineDB", DB_VERSION=9; /* v1.43: +store sumber & sumberlog; v2.96: +store itb (riwayat hasil ITEM TIDAK BERGERAK) */
+const DB_NAME="JadwalSyncOfflineDB";
+/* v3.15 (blueprint Fase 3 §3.4 — "kelola versi skema dan migrasi secara
+   eksplisit"): versi skema IndexedDB kini EKSPLISIT — tiap kenaikan versi
+   punya langkahnya sendiri di DB_MIGRASI (openDB) + catatan di sini,
+   bukan lagi sekadar "buat semua store yang belum ada". Riwayat versi:
+     1..8 : pra-v3.15 — store inti dibuat bila belum ada (jalur lawas
+            tetap terjaga oleh jaring pengaman upgrade)
+     9    : +store itb (v2.96 — riwayat hasil ITEM TIDAK BERGERAK)
+     10   : +store meta — penanda versi skema DI DALAM database itu
+            sendiri (mulai sini migrasi bisa membaca kondisi data lawas) */
+const DB_VERSION=10;
+const DB_STORES=["schedule","pbro","settings","monitoring","sumber","sumberlog","itb","meta"];
 let db=null, dbOpening=null, idbAvailable=true;
 let scheduleState={result:[],diff:[],mismatch:[],missing:[],unknown:[],stats:null,plan:[],source:[]};
 let pbroState={raw:[],summary:[],stats:null,ftpromosi:{available:false,summary:[],stats:null}};
@@ -3735,13 +3746,40 @@ function setStatus(id,msg,progress){$(id).textContent=msg;if(progress!==undefine
 function setStatusModule(modul,msg,progress){if(modul==="monitoring"){$("monitorStatus").textContent=msg;}else setStatus(modul+"Status",msg,progress);}
 function openDB(){
  if(!idbAvailable) return Promise.resolve(null);
- if(db && db.objectStoreNames.contains("schedule") && db.objectStoreNames.contains("pbro") && db.objectStoreNames.contains("settings") && db.objectStoreNames.contains("monitoring") && db.objectStoreNames.contains("sumber") && db.objectStoreNames.contains("sumberlog") && db.objectStoreNames.contains("itb")) return Promise.resolve(db);
+ if(db && DB_STORES.every(function(n){return db.objectStoreNames.contains(n);})) return Promise.resolve(db); /* v3.15: daftar store satu sumber (DB_STORES) */
  if(dbOpening) return dbOpening;
  if(!("indexedDB" in window)){idbAvailable=false;return Promise.resolve(null);}
  dbOpening=new Promise((resolve,reject)=>{
   const req=indexedDB.open(DB_NAME,DB_VERSION);
-  req.onupgradeneeded=()=>{const d=req.result;["schedule","pbro","settings","monitoring","sumber","sumberlog","itb"].forEach(n=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n)});};
-  req.onsuccess=()=>{db=req.result;db.onversionchange=()=>{db.close();db=null;};resolve(db);};
+  req.onupgradeneeded=(ev)=>{
+   const d=req.result,dari=ev.oldVersion||0;
+   /* v3.15: PETA MIGRASI EKSPLISIT — kunci = versi TUJUAN; langkah hanya
+      berjalan bila versi lama < versi itu. Versi baru WAJIB punya entri
+      di sini (dan di komentar riwayat DB_VERSION). */
+   const DB_MIGRASI={
+    9:["itb"],   /* v2.96: riwayat hasil ITEM TIDAK BERGERAK */
+    10:["meta"]  /* v3.15: penanda versi skema di dalam database */
+   };
+   for(var v=1;v<=DB_VERSION;v++){
+    if(v<=dari)continue;
+    var steps=DB_MIGRASI[v]||[];
+    for(var i=0;i<steps.length;i++){if(!d.objectStoreNames.contains(steps[i]))d.createObjectStore(steps[i]);}
+   }
+   /* jaring pengaman pra-v3.15 (oldVersion < 9): store inti dibuat bila
+      belum ada — perilaku upgrade lawas tetap terjaga */
+   ["schedule","pbro","settings","monitoring","sumber","sumberlog"].forEach(function(n){if(!d.objectStoreNames.contains(n))d.createObjectStore(n);});
+   /* catat versi skema ke store meta (di DALAM transaksi upgrade — atomik
+      bersama pembuatan store; gagal mencatat tidak menghalangi upgrade) */
+   try{d.transaction.objectStore("meta").put({skema:DB_VERSION,dari:dari,waktu:new Date().toISOString()},"versi");}catch(eM){}
+  };
+  req.onsuccess=()=>{db=req.result;db.onversionchange=()=>{db.close();db=null;};
+   /* v3.15: validasi skema setelah buka — store wajib DB_STORES harus ada;
+      kurang = instalasi/kondisi aneh -> peringatan ke konsol (fitur tetap
+      jalan sejauh store yang dipakai modul ada; IndexedDB tak bisa
+      "perbaiki" store tanpa kenaikan versi) */
+   var kurang=DB_STORES.filter(function(n){return !db.objectStoreNames.contains(n);});
+   if(kurang.length)console.warn("Skema IndexedDB v"+DB_VERSION+": store kurang ->",kurang.join(", "));
+   resolve(db);};
   req.onerror=()=>reject(req.error||new Error("Gagal membuka database lokal."));
   req.onblocked=()=>reject(new Error("Database sedang dipakai tab lain. Tutup tab NPB NYELL lain lalu coba lagi."));
  }).catch(e=>{console.warn("Penyimpanan lokal browser tidak tersedia:",e);idbAvailable=false;return null;}).finally(()=>{dbOpening=null;});

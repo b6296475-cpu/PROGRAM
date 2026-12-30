@@ -1,5 +1,10 @@
 [package]
 name = "bli"
+# v3.15: BLUEPRINT Fase 3 §3.4 batch-3 — versi skema IndexedDB frontend
+# EKSPLISIT (DB_VERSION 9->10 + store meta + peta migrasi DB_MIGRASI +
+# validasi; riwayat versi terdokumentasi) + AUDIT impor-ulang tanpa
+# duplikasi (semua jalur impor berkunci-idempoten; dijaga uji statis
+# tests/frontend_skema.rs dari sisi Rust).
 # v3.14: BLUEPRINT Fase 3 batch-2 — MODULARISASI api.rs: router + helper
 # tetap di src/api/mod.rs; endpoint dipisah per keluarga ke src/api/
 # {sesi,berkas,pembaruan,otp,cache,deteksi,mesin}.rs (pindah apa adanya,
@@ -34,7 +39,7 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-version = "3.14.0"
+version = "3.15.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
