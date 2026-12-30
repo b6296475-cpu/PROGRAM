@@ -280,7 +280,7 @@ pub fn cek(state: &AppState, paksa: bool) -> (HasilDeteksi, bool, Vec<String>) {
 
 /// Jalur file simpanan: di sebelah config.json (permanen per komputer).
 /// Bila config tanpa folder induk -> folder aplikasi.
-fn path_simpanan(state: &AppState) -> PathBuf {
+pub(crate) fn path_simpanan(state: &AppState) -> PathBuf {
     state
         .config_path
         .parent()

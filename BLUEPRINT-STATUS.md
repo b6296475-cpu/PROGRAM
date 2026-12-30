@@ -31,6 +31,7 @@ header `X-NPB-Token` sesi aplikasi (server.rs route → 401 bila beda).
 | /api/fs/write | PUT | bytes | BESAR 512MB | tulis file hasil (XLSX/CSV/riwayat); v3.00: tolak symlink (T5) |
 | /api/fs/mkdir,touch,remove | POST | {root,path} | ringan | remove: hanya kosong/di-cek; v3.00: tolak symlink (T5) |
 | /api/log | POST | {level,msg} | ringan | log aplikasi (juga host log sendiri) |
+| /api/backup/status | POST | — | ringan | v3.12: status backup host harian + uji pemulihan (baca-saja, semua pengguna) |
 | /api/versions | POST | — | ringan | versi aktif/bawaan/backup |
 | /api/update/apply | POST | {session?} | ringan | v2.99: bypass OTP hanya sesi ADMIN (T3); tanpa sesi = jalur operator (OTP) |
 | /api/update/download | POST | {repo} | ringan | host mengunci SHA; repo tersimpan admin menang |
@@ -106,6 +107,10 @@ blanking, race, pemulihan reset).
 - Paket pembaruan: dist/VERSION.txt + dist/Bli-update.zip
   (index.html + Bli.exe); manifest pemasangan installed-files.json.
 - Golden fixture: tests/fixtures/golden-*.json (mesin Rust == JS).
+- BACKUP\HOST\<tanggal>\ (v3.12, §3.5): cadangan harian file
+  penting host (config.json, deteksi.json, akun\pengguna.json,
+  akun\sesi-sandi.json, data\pengguna.json) + manifest.json
+  berisi SHA-256 tiap file; retensi 30 terbaru; src/backup.rs.
 
 ### 1d. Temuan audit cepat Fase 0 → ditindaklanjuti
 
@@ -238,7 +243,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback, delegasi login + hapus hash lawas | **COMPLETED SELURUHNYA (T1–T7, T11, T12)** | v2.98–v3.01, v3.3, v3.8 |
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) mesin CSV selesai; batch-5 ANTREAN KERJA BERAT (v3.9, §3.2 job queue) selesai; sisa: profil rilis / cache-evaluasi / worker frontend (non-inti) | v3.4–v3.7, v3.9 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
-| 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | COMPLETED inti (T10 CI least-privilege v3.10; T8 manifest bertanda tangan v3.11 — SELURUH temuan audit T1-T12 kini tertutup); sisa non-audit: backup terjadwal/retensi (§3.4) | v3.10, v3.11 |
+| 4 — Automation | Updater tanda tangan, backup terjadwal/retensi, CI least-privilege | COMPLETED SELURUHNYA (T10 v3.10; T8 v3.11 — audit T1-T12 tertutup; backup terjadwal §3.5 v3.12) | v3.10–v3.12 |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
 
 Uji regresi khusus keamanan: tests/security_flow.rs (4 uji negatif:
@@ -247,9 +252,11 @@ tests/auth_flow.rs (3 uji: sesi backend & role palsu ditolak, rate
 limit login, migrasi argon2id transparan) + unit src/rahasia.rs
 (3 uji DPAPI putar/legacy/asing) + unit src/auth.rs (2 uji argon2id:
 putar murni, migrasi+rotasi+kehilangan file) + tests/benchmark.rs
-(1 uji: bench-dasar lari penuh semua fitur di CI, mode --kecil).
-Semua 24 suite (186 uji — bertambah 1 pada v3.4: uji ekuivalensi
-TRNH-DBF di itb_flow) wajib hijau sebelum rilis tiap batch.
+(1 uji: bench-dasar lari penuh semua fitur di CI, mode --kecil) +
+tests/backup_flow.rs (3 uji: backup harian otomatis + manifest
+SHA-256, retensi, integritas & bangun ulang) + unit src/backup.rs
+(3 uji: nama-tanggal, pilih-retensi, verifikasi dir).
+Semua 28 suite (206 uji) wajib hijau sebelum rilis tiap batch.
 
 ## 3. Rencana batch berikutnya (urut, satu batch per rilis)
 
@@ -304,11 +311,19 @@ TRNH-DBF di itb_flow) wajib hijau sebelum rilis tiap batch.
 13. ~~Fase 4 T8: manifest tepercaya/tanda tangan paket pembaruan~~ —
     SELESAI di v3.11 (lihat 1d T8; SELURUH temuan audit T1-T12 kini
     TERTUTUP).
-14. Berikutnya (satu batch per rilis): backup terjadwal/retensi (§3.4,
-    sisa Fase 4 non-audit) ATAU Fase 3 Architecture/Data ATAU Fase 5
-    Health/Diagnostic Center — urutan menunggu prioritas pemilik.
+14. ~~Fase 4 §3.5: backup terjadwal/retensi (sisa Fase 4)~~ — SELESAI
+    di v3.12 (src/backup.rs: backup harian otomatis saat aplikasi
+    menyala + manifest SHA-256 + retensi 30 + uji pemulihan tiga
+    titik: saat dibuat / tiap menyala / /api/backup/status; panel
+    SUMBER frontend + tests/backup_flow.rs).
+15. Berikutnya (satu batch per rilis): Fase 3 Architecture/Data
+    (modularisasi, repository layer, migrasi skema) ATAU Fase 5
+    Interface (Health Center / Diagnostic Center — bahan status
+    backup/versions/jobQueue kini tersedia di API) — urutan
+    menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.12 — Fase 4 §3.5: backup host terjadwal + retensi + uji pemulihan (FASE 4 SELURUHNYA SELESAI).
 - v3.11 — Fase 4 T8: manifest paket pembaruan bertanda tangan (audit T1-T12 tertutup seluruhnya).
 - v3.10 — Fase 4 T10: CI least-privilege (uji/rilis terpisah, pin SHA, gate uji).
 - v3.9 — Fase 2 batch-5: antrean pekerjaan berat berbatas (job queue §3.2).

@@ -271,6 +271,10 @@ pub fn handle_api(
         ("POST", "/api/fs/touch") => fs_touch(state, body),
         ("POST", "/api/fs/remove") => fs_remove(state, body),
         ("POST", "/api/log") => api_log(state, body),
+        // v3.12 (blueprint Fase 4 §3.5): status backup host harian —
+        // baca-saja (uji pemulihan: cadangan terbaru di-hash ulang);
+        // semua pengguna boleh melihat (kesehatan aplikasi, ala /versions).
+        ("POST", "/api/backup/status") => api_backup_status(state, body),
         ("POST", "/api/versions") => {
             let v = update::versions_info(state);
             // v3.9 (Fase 2 §3.2): statistik kolam pekerjaan berat —
@@ -659,6 +663,14 @@ fn fs_remove(state: &AppState, body: &[u8]) -> Reply {
         Ok(()) => Reply::ok_json(json!({})),
         Err(e) => err_reply(&e),
     }
+}
+
+/// POST /api/backup/status — status BACKUP HOST TERJADWAL (§3.5):
+/// tanggal cadangan terbaru, jumlah, retensi, dan hasil UJI PEMULIHAN
+/// (tiap file cadangan dibaca balik + SHA-256 dicocokkan manifest —
+/// murah karena file yang dicadangkan memang kecil).
+fn api_backup_status(state: &AppState, _body: &[u8]) -> Reply {
+    Reply::ok_json(crate::backup::status(state))
 }
 
 fn api_log(state: &AppState, body: &[u8]) -> Reply {

@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "bli"
-version = "3.11.0"
+version = "3.12.0"
 dependencies = [
  "argon2",
  "flate2",

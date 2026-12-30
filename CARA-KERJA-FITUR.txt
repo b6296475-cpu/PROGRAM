@@ -415,3 +415,27 @@ LAIN-LAIN (BUKAN FITUR PROSES)
   pojok kanan-bawah (klik = buka jendela pembaruan).
 - PENGATURAN (khusus ADMIN): persetujuan Telegram untuk
   pembaruan + HAPUS CACHE - lihat file CARA-PAKAI.txt.
+
+14. BACKUP HOST OTOMATIS (HARIAN) - v3.12
+------------------------------------------
+Saat aplikasi menyala (otomatis, sekali per hari), file PENTING
+disalin ke:  FOLDER DATA\BACKUP\HOST\<tanggal>\  berisi:
+config.json (pengaturan host), deteksi.json (hasil deteksi
+alat), akun\pengguna.json (daftar akun) + akun\sesi-sandi.json
+(kredensial login), data\pengguna.json (susunan lawas).
+Tiap cadangan memuat manifest.json dengan SHA-256 tiap file;
+integritas DIVERIFIKASI otomatis (file dibaca balik lalu hash
+dicocokkan) saat cadangan dibuat, setiap aplikasi menyala, dan
+kapan pun dari panel SUMBER (blok "BACKUP HOST OTOMATIS (HARIAN)"
+- tombol PERIKSA ULANG).
+RETENSI: hanya 30 cadangan terbaru (kira-kira sebulan) yang
+dipertahankan; yang lebih lama dihapus otomatis. HANYA folder
+bernama <tanggal> di BACKUP\HOST\ yang pernah disentuh - folder
+lain milik Anda di BACKUP\ tidak tersentuh.
+PEMULIHAN (manual, sengaja tidak otomatis - menimpa file hidup
+harus disengaja): tutup aplikasi, salin file yang dibutuhkan dari
+FOLDER DATA\BACKUP\HOST\<tanggal>\ ke tempat asalnya
+(config.json & deteksi.json: folder aplikasi / LOCALAPPDATA\Bli;
+pengguna.json & sesi-sandi.json: FOLDER DATA\akun\), nyalakan
+aplikasi lagi. Bila keduanya hilang sekaligus, login tetap bisa
+lewat akun bawaan npb.

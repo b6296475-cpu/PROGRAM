@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.11">
+<meta name="npb-version" content="v3.12">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3151,6 +3151,11 @@ body .npbModal button.npbPrim:hover:not(:disabled){transform:translateY(-1px)}
    <div class="cpPanel" style="margin-top:14px">
     <div class="cpTitle">RIWAYAT BACKUP UPLOAD</div>
     <div class="tablewrap" style="max-height:300px"><table><thead><tr><th>Waktu</th><th>Fitur</th><th>Slot</th><th>Nama File</th><th>Ukuran</th><th>Backup</th></tr></thead><tbody id="sumberLogBody"><tr><td colspan="6">Belum ada upload.</td></tr></tbody></table></div>
+   </div>
+   <div class="cpPanel" style="margin-top:14px">
+    <div class="cpTitle">BACKUP HOST OTOMATIS (HARIAN) <span class="cpStat dim" id="bhTag"></span></div>
+    <div class="status" id="bhStatus">Memeriksa backup host&hellip;</div>
+    <div class="cpRow"><button class="cpBtn" onclick="bhMuat(true)" title="Periksa ulang SEKARANG: baca kembali cadangan terbaru lalu cocokkan SHA-256 tiap file (uji pemulihan).">PERIKSA ULANG</button><span class="cpStat dim">otomatis saat aplikasi menyala, sekali per hari &middot; retensi bawaan 30 hari &middot; lokasi: FOLDER DATA\BACKUP\HOST\&lt;tanggal&gt;\</span></div>
    </div>
   </div>
  </section>
@@ -11584,6 +11589,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     if (tb) tb.innerHTML = logs.length ? logs.map(function (l) {
       return "<tr><td>" + escS(fmtWaktu(l.waktu)) + "</td><td>" + escS(l.fitur) + "</td><td>" + escS(l.slot) + "</td><td style=\"word-break:break-all\">" + escS(l.nama) + (l.jumlah > 1 ? " (+" + (l.jumlah - 1) + " lagi)" : "") + "</td><td>" + escS(fmtSize(l.ukuran)) + "</td><td style=\"word-break:break-all\">" + escS(l.backup || "-") + "</td></tr>";
     }).join("") : '<tr><td colspan="6">Belum ada upload.</td></tr>';
+    bhMuat();
   }
   window.sumberRender = function () { return sumberRender(); };
 
@@ -11601,6 +11607,36 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       } catch (e) {}
     }, 30000);
   }
+
+  /* v3.12: BACKUP HOST TERJADWAL (blueprint §3.5) — status cadangan
+     harian (terakhir / jumlah file / integritas / retensi) di panel
+     SUMBER. Diperbarui otomatis saat panel dirender (maks 1x/menit);
+     tombol PERIKSA ULANG memaksa segar. Integritas = hasil UJI
+     PEMULIHAN backend: tiap file cadangan dibaca balik & SHA-256
+     dicocokkan dengan manifest. */
+  var bhLast = 0;
+  async function bhMuat(force) {
+    var el = $("bhStatus"), tag = $("bhTag");
+    if (!el) return;
+    if (!force && Date.now() - bhLast < 60000) return;
+    bhLast = Date.now();
+    el.textContent = "Memeriksa backup host...";
+    try {
+      var r = await pj("backup/status", {});
+      var t;
+      if (!r || !r.ada) t = "Folder data belum dipilih \u2014 backup host menunggu folder data dipilih.";
+      else if (!r.terakhir) t = "Belum ada cadangan. Backup dibuat otomatis saat aplikasi dinyalakan (sekali per hari).";
+      else t = "Cadangan terbaru: " + r.terakhir + " \u2014 " + (r.berkas || 0) + " file (" + fmtSize(r.byte || 0) +
+        ") \u2014 integritas: " + (r.integritas === "ok" ? "TERVERIFIKASI (SHA-256 cocok)" : "RUSAK \u2014 periksa error-log.txt") +
+        " \u2014 retensi: " + (r.jumlah || 0) + "/" + (r.retensi || 0) + " hari";
+      el.textContent = t;
+      if (tag) tag.textContent = r && r.terakhir ? (r.integritas === "ok" ? "OK" : "PERIKSA") : "";
+    } catch (e) {
+      el.textContent = "Status backup host tidak terbaca (" + errMsg(e) + ").";
+      if (tag) tag.textContent = "";
+    }
+  }
+  window.bhMuat = bhMuat;
 
   /* ---------- pemilih file untuk slot (satu input dipakai bergantian) ---------- */
   window.sumberPick = function (key) {

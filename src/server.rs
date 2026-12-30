@@ -37,6 +37,10 @@ const DENYUT_PEKERJA: Duration = Duration::from_secs(15);
 pub fn start(state: Arc<AppState>, listener: TcpListener) -> std::io::Result<u16> {
     heap_linux::pasang_batas_arena();
     let port = listener.local_addr()?.port();
+    // v3.12 (blueprint Fase 4 §3.5): backup host terjadwal — thread
+    // latar menyala bersama server (sekali per hari; retensi + uji
+    // pemulihan; lihat src/backup.rs). Windows & Linux sama-sama lewat.
+    crate::backup::mulai(state.clone());
     std::thread::Builder::new()
         .name("bli-pengawas-server".into())
         .spawn(move || pengawas(state, listener))

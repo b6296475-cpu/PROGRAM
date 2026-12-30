@@ -1,5 +1,13 @@
 [package]
 name = "bli"
+# v3.12: BLUEPRINT Fase 4 §3.5 — BACKUP HOST TERJADWAL: file penting
+# (config.json, deteksi.json, akun\pengguna.json, akun\sesi-sandi.json,
+# data\pengguna.json) dicadangkan otomatis sekali per hari ke
+# FOLDER DATA\BACKUP\HOST\<tanggal>\ + manifest SHA-256; retensi
+# bawaan 30 hari (hanya folder bernama tanggal yang disentuh);
+# verifikasi integritas + UJI PEMULIHAN (baca balik + cocok hash) saat
+# dibuat, tiap aplikasi menyala, dan lewat /api/backup/status
+# (src/backup.rs; panel SUMBER frontend).
 # v3.02: BLUEPRINT Fase 0 temuan T9 — BENCHMARK DASAR: bin bench-dasar
 # menghasilkan angka acuan waktu proses + peak RSS (VmHWP) per fitur
 # pada dataset uji tetap (LCG berbenih; lihat BLUEPRINT-STATUS.md 1e)
@@ -14,7 +22,7 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-version = "3.11.0"
+version = "3.12.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
