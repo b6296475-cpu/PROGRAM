@@ -86,11 +86,20 @@ Hasilnya: `target\release\Bli.exe` — MANDIRI: build MSVC tidak memerlukan `Web
 
 ### Membangun lewat GitHub Actions (tanpa pasang apa pun)
 
-Repo ini sudah memuat workflow `.github/workflows/build.yml`. Setelah di-push ke GitHub, buka tab **Actions** → **Build Bli.exe** → jalankan → unduh artefak `Bli-windows-x64` (berisi `Bli.exe`). Tiap build berhasil juga mengkomit `Bli.exe` segar di akar repo sehingga unduhan manual tidak basi.
+Repo memuat DUA workflow terpisah (v3.10 — blueprint T10, izin minimum):
+`.github/workflows/uji.yml` (Uji) menjalankan seluruh uji di Linux pada
+setiap push — izin hanya `contents: read`, tidak menulis repo; dan
+`.github/workflows/rilis.yml` (Rilis) membangun Bli.exe Windows +
+menyusun paket `dist/` — hanya jalan pada **tag `v*`** atau dijalankan
+manual dari tab **Actions → Rilis**; setelah uji lulus, artefak
+`Bli-windows-x64` (berisi `Bli.exe`) tersedia dan dist/ dikomit ke repo
+(path dibatasi; job memegang `contents: write` hanya untuk itu).
+GitHub Actions dipatok ke commit SHA. Untuk merilis versi baru:
+bump `version` di Cargo.toml, komit, lalu `git tag vX.Y.Z && git push --tags`.
 
 ### Pembaruan otomatis dari repo GitHub (v1.74; unduhan sisi host sejak v1.96)
 
-Setiap kali workflow Actions selesai, ia juga membuat dan mengkomit folder **`dist/`** ke dalam repo:
+Setiap kali workflow **Rilis** selesai (tag v* / dijalankan manual), ia juga membuat dan mengkomit folder **`dist/`** ke dalam repo:
 
 - `dist/VERSION.txt` — nomor versi aplikasi web (dibaca dari `npb-version` frontend di `src/frontend.rs`)
 - `dist/Bli-update.zip` — paket pembaruan menyeluruh (`index.html` + `Bli.exe` + `WebView2Loader.dll` bila ada)

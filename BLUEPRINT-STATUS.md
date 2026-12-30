@@ -120,7 +120,7 @@ blanking, race, pemulihan reset).
 | T7 | Token Telegram (otp_bot_token) tersimpan polos di config.json | COMPLETED v3.00 — src/rahasia.rs: nilai diproteksi DPAPI Windows (CryptProtectData, cakupan pengguna, UI-forbidden; format "dpapi:"+hex) SAAT DISIMPAN; di memori tetap polos. config lawas polos tetap diterima (sunting manual saat tertutup tetap bisa) & terenkripsi otomatis pada simpan berikutnya; blob dari mesin/akun lain → kosong (fail closed); gagal proteksi → simpan polos agar fitur tidak putus. non-Windows = identitas (dev/uji). Log tetap hanya versi termasking (mask_token). Compile Windows diverifikasi silang (x86_64-pc-windows-msvc, windows-sys 0.59 feature Win32_Security_Cryptography) |
 | T8 | Updater: SHA-pinned + validasi versi ada; checksum paket belum ditandatangani | PLANNED (Fase 4 — manifest tepercaya/tanda tangan) |
 | T9 | Benchmark performa (CSV/RAM/peak RSS) belum ada angka dasar tertulis | COMPLETED v3.2 — bin bench-dasar: dataset uji TETAP (LCG berbenih, tanpa tanggal berjalan), arsitektur induk/anak (tiap fitur di proses sendiri supaya VmHWM murni per fitur), 6 fitur mesin (line00, kkso, dpddup, expdate, perubahan, itb); uji tests/benchmark.rs menjaga bin jalan di CI tanpa asersi waktu; angka acuan di tabel 1e |
-| T10 | CI: build.yml memakai konten: write + push otomatis komit dist | PLANNED (Fase 4: pisahkan workflow test vs release, permission minimum) |
+| T10 | CI: build.yml memakai konten: write + push otomatis komit dist | COMPLETED v3.10 — workflow dipecah DUA dengan izin minimum & pin SHA: `uji.yml` (semua push/PR — SELURUH uji Linux; permissions contents: read TANPA menulis repo) dan `rilis.yml` (HANYA tag v* / manual — job uji read-only sebagai GATE, lalu job build-windows satu-satunya yang memegang contents: write untuk pemasangan dist/; `needs:` memastikan dist hanya dipasang bila uji lulus). GitHub Actions dipatok ke COMMIT SHA (checkout 11d5960, rust-toolchain d915a31, rust-cache e9d7b9f, upload-artifact ea165f8 — tag bergerak tidak dipercaya). Push otomatis `git add -A` diganti PATH DIBATASI (dist Bli.exe Cargo.lock src patches-v29) — skrip pemasangan tidak menyentuh path lain. Dokumentasi rilis (tag vX.Y.Z) di README. Pola bahaya lama tertutup: komit/dependensi yang disusupi di jalur uji tidak lagi bisa menulis repo |
 | T11 | /api/rollback tetap tanpa guard sesi (audit v2.99): siapa pun dengan token aplikasi bisa memutar balik versi | COMPLETED v3.3 — sesi_sah_guard (api.rs): rollback kini butuh SESI SAH peran APA PUN (admin ATAU operator — keduanya sah: pemulihan versi tidak boleh tergantung admin saja; role JSON tetap tidak dipercaya). JALUR DARURAT tanpa sesi tetap ada: CLI `Bli.exe --rollback <nama>` (winapp.rs, dijalankan SEBELUM jendela dibuka, hasil di kotak pesan + log) — tetap hidup bila login/akun sendiri bermasalah; terdokumentasi di CARA-KERJA-FITUR.txt. Uji: otp_flow R1–R4 (tanpa sesi 403 / operator OK / admin OK / sesi palsu 403), api.rs 15–16 pakai sesi operator, update_flow F–G idem, api.rs nama-jahat: 403 gerbang dulu lalu 400 (dengan sesi) |
 | T12 | (turunan T6, audit v3.01) Frontend masih memverifikasi sandi sendiri dengan rantai sha256 dan hash lawas tetap tersimpan di akun\pengguna.json — offline brute-force hash lawas masih mungkin | COMPLETED v3.8 — login frontend SEPENUHNYA didelegasikan ke /api/auth/login (verifikasi sha256 lokal dihapus dari doLogin & dialog ganti sandi; jawaban backend {session,role,user,nama} jadi sumber kebenaran); backend lalu MENGHAPUS kolom s/h lawas dari pengguna.json sesudah migrasi Argon2id selesai (jalur Argon2id fp-cocok ATAU jalur lawas + penurunan rekaman sukses — pengaman race: hash di file dibaca ulang & hanya dihapus bila masih sama dengan yang diverifikasi). Rotasi sandi/tambah pengguna menulis hash baru → login berikutnya bermigrasi ulang otomatis (konvergen). TRADE-OFF tercatat: sesudah migrasi, sesi-sandi.json adalah SATU-SATU kredensial — hilang = reset sandi (tombol admin / akun bawaan npb yang hashnya tak terhapus karena konstanta exe). Uji: auth_flow D (s/h kosong di file akun pasca-login; operator belum-login tak tersapu), unit auth (migrasi+rotasi+blanking, alur tanpa-hash-lawas, race, pemulihan lewat reset) |
 
@@ -238,7 +238,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 | 1 — Security | Guard Origin, batas body, RNG fail-closed, sesi backend Argon2id, tolak symlink, DPAPI rahasia, gerbang rollback, delegasi login + hapus hash lawas | **COMPLETED SELURUHNYA (T1–T7, T11, T12)** | v2.98–v3.01, v3.3, v3.8 |
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) mesin CSV selesai; batch-5 ANTREAN KERJA BERAT (v3.9, §3.2 job queue) selesai; sisa: profil rilis / cache-evaluasi / worker frontend (non-inti) | v3.4–v3.7, v3.9 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | PLANNED | — |
-| 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | PLANNED (T8, T10) | — |
+| 4 — Automation | Updater tanda tangan, backup terjadwal, CI least-privilege | IN_PROGRESS — T10 SELESAI (v3.10: CI least-privilege + pin SHA + gate uji); sisa T8 (manifest tepercaya/tanda tangan paket pembaruan) | v3.10 |
 | 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
 
 Uji regresi khusus keamanan: tests/security_flow.rs (4 uji negatif:
@@ -299,13 +299,14 @@ TRNH-DBF di itb_flow) wajib hijau sebelum rilis tiap batch.
     hasil 3x identik, ping tetap terlayani; default = 2 terukur).
     Bonus: harness uji kini mengurai Transfer-Encoding chunked (respons
     multi-MB dari tiny_http sebelumnya tak terbaca uji).
-12. Berikutnya (satu batch per rilis): sisa Fase 2 non-inti (bandingkan
-    profil rilis opt-level, evaluasi cache TTL/eviction, worker frontend
-    untuk XLSX) ATAU Fase 3 Architecture/Data ATAU Fase 4 (T8 tanda
-    tangan updater, T10 CI least-privilege) — urutan menunggu prioritas
-    pemilik.
+12. ~~Fase 4 T10: CI least-privilege~~ — SELESAI di v3.10 (workflow
+    dipecah uji/rilis + pin SHA + gate uji + path dibatasi; lihat 1d).
+13. Berikutnya (satu batch per rilis): T8 manifest tepercaya/tanda
+    tangan paket pembaruan (sisa Fase 4) ATAU sisa Fase 2 non-inti /
+    Fase 3 Architecture/Data — urutan menunggu prioritas pemilik.
 
 Riwayat batch terbaru:
+- v3.10 — Fase 4 T10: CI least-privilege (uji/rilis terpisah, pin SHA, gate uji).
 - v3.9 — Fase 2 batch-5: antrean pekerjaan berat berbatas (job queue §3.2).
 - v3.8 — Fase 1 T12: delegasi login frontend + hapus hash lawas (FASE 1 SELESAI).
 - v3.7 — Fase 2 batch-4: optimalisasi LINE00 (lihat 1e).

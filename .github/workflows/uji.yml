@@ -1,0 +1,59 @@
+# uji.yml — WORKFLOW UJI (v3.10, blueprint T10: pisahkan workflow test
+# dari release; permission minimum; pin GitHub Actions ke commit SHA).
+#
+# Menjalankan SELURUH uji (unit + golden-vector + API + pembaruan +
+# jembatan host) di Linux pada SETIAP push ke main. TIDAK menulis repo:
+# permissions HANYA contents: read (dulu build.yml tunggal memegang
+# contents: write untuk semua push — bila komit/dependensi disusupi,
+# token itu bisa menulis repo secara bebas; kini izin menulis hanya
+# dipegang workflow rilis yang terpisah, dan push otomatis dari uji
+# dihilangkan sama sekali).
+#
+# Pin ke commit SHA (bukan tag bergerak) supaya tag yang diretas tidak
+# bisa mengganti kode yang dijalankan CI:
+#   actions/checkout        11d5960a326750d5838078e36cf38b85af677262 (v4)
+#   dtolnay/rust-toolchain d915a31d3cb64096b97269d1c7dd6373c82e7d31 (master)
+#   Swatinem/rust-cache    e9d7b9f1e587218970671bac74e5511ed9506e6a (v2)
+
+name: Uji
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uji-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Pasang Rust (stable)
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+
+      # v1.98: cache dependensi + target build Rust — CI jalan jauh lebih
+      # cepat (job Linux tidak mengompilasi ulang ~250 crate dari nol).
+      - name: Cache build Rust
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+
+      # v2.91: terapkan patch TERTUNDA v2.9 sisi host (endpoint link admin
+      # + gh_repo + docs + versi 2.9.0 — patches-v29/) lalu patch v2.91
+      # (tanda centang hijau SUMBER DATA + EXDEV pembaruan exe).
+      # Urutan penting: v29 dulu (jangkar v2.9), v91 menyusul di atasnya.
+      - name: Terapkan patch v2.9 host (terapkan-v29)
+        run: cargo run --bin terapkan-v29
+
+      - name: Terapkan patch v2.91 (terapkan-v91)
+        run: cargo run --bin terapkan-v91
+
+      - name: Verifikasi golden-vector dari mesin Rust
+        run: cargo run --bin gen-golden
+
+      - name: Uji lengkap (unit + API + pembaruan + jembatan)
+        run: cargo test

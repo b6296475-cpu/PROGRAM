@@ -1,37 +1,49 @@
-name: Build Bli.exe
+# rilis.yml — WORKFLOW RILIS (v3.10, blueprint T10: pisahkan workflow
+# test dari release; permission minimum; pin GitHub Actions ke commit
+# SHA; lindungi branch utama).
+#
+# Membangun Bli.exe (Windows) + menyusun PAKET PEMBARUAN (dist/) yang
+# diambil aplikasi langsung dari repo (raw.githubusercontent.com).
+# TIDAK lagi berjalan pada SETIAP push — hanya pada TAG v* (dibuat
+# pemilik/maintainer saat rilis) dan workflow_dispatch manual, sehingga
+# token tulis repo hanya hidup sesaat per rilis, bukan pada setiap
+# komit. Izin TULIS dipatok per-JOB: job uji tetap contents: read;
+# HANYA job pemasangan dist yang memegang contents: write, dan
+# langkah git push-nya dibatasi path yang dikomit (git add dist/ Bli.exe
+# Bli.s + sumber hasil patcher — pola v2.91 dipertahankan; skrip
+# pemasangan tidak pernah menyentuh path lain).
+#
+# Pin ke commit SHA (bukan tag bergerak):
+#   actions/checkout        11d5960a326750d5838078e36cf38b85af677262 (v4)
+#   dtolnay/rust-toolchain d915a31d3cb64096b97269d1c7dd6373c82e7d31 (master)
+#   Swatinem/rust-cache    e9d7b9f1e587218970671bac74e5511ed9506e6a (v2)
+#   actions/upload-artifact ea165f8d65b6e75b540449e92b4886f43607fa02 (v4)
+
+name: Rilis
 
 on:
   push:
-    branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  # v1.81: seluruh alat uji kini Rust — uji penuh (unit + golden-vector +
-  # API + pembaruan + jembatan host) berjalan di Linux; kecepatan tinggi
-  # dan tidak butuh Node/Python/curl lagi.
+  # Job uji tetap jalan SEBELUM pemasangan dist (gate): rilis yang gagal
+  # uji tidak pernah dipasang. Izin job ini read-only.
   uji-linux:
     runs-on: ubuntu-latest
     steps:
       - name: Ambil kode
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Pasang Rust (stable)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
 
-      # v1.98: cache dependensi + target build Rust — CI jalan jauh lebih
-      # cepat (job Linux & Windows tidak mengompilasi ulang ~250 crate
-      # dari nol setiap kali; kunci otomatis mengikuti Cargo.lock).
       - name: Cache build Rust
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
 
-      # v2.91: terapkan patch TERTUNDA v2.9 sisi host (endpoint link admin
-      # + gh_repo + docs + versi 2.9.0 — patches-v29/ pernah ditinggalkan
-      # tanpa diterapkan; idempoten: yang sudah ada dilewati) LALU patch
-      # v2.91 (tanda centang hijau SUMBER DATA + EXDEV pembaruan exe).
-      # Urutan penting: v29 dulu (jangkar v2.9), v91 menyusul di atasnya.
       - name: Terapkan patch v2.9 host (terapkan-v29)
         run: cargo run --bin terapkan-v29
 
@@ -45,26 +57,32 @@ jobs:
         run: cargo test
 
   build-windows:
+    needs: uji-linux
     runs-on: windows-latest
+    permissions:
+      # HANYA job ini yang boleh menulis repo (pemasangan dist/).
+      # Job lain (uji) memegang contents: read.
+      contents: write
     steps:
       - name: Ambil kode
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # job pemasangan memegang ref yang dibangun (tag), bukan default
+          fetch-depth: 0
 
       - name: Pasang Rust (stable)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
 
       # v1.98: cache build Windows (tao/wry/rfd terasa berat — hemat
       # beberapa menit per build); prefix berbeda dari job Linux.
       - name: Cache build Rust
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           prefix-key: "windows"
 
       # v1.81: jembatan native v1.78 diterapkan oleh port Rust
       # (src/bin/apply-bridges.rs — idempoten, jangkar terverifikasi).
-      # v1.82: targetnya src/frontend.rs (frontend kini konstanta Rust;
-      # file assets/index.html sudah tidak ada — file html terlalu besar
-      # untuk diedit lewat antarmuka web GitHub).
+      # v1.82: targetnya src/frontend.rs (frontend kini konstanta Rust).
       - name: Terapkan jembatan native v1.78 ke frontend
         run: cargo run --bin apply-bridges
 
@@ -76,16 +94,13 @@ jobs:
       - name: Terapkan patch v2.91 (terapkan-v91)
         run: cargo run --bin terapkan-v91
 
-      # v1.78: golden-vector kini REFERENSI BEKU yang dibangkitkan mesin JS
-      # asli (dan terbukti identik dengan mesin Rust). Uji paritas mesin
-      # dijalankan di job Linux; di sini cukup uji unit mesin cepat.
+      # v1.78: golden-vector = referensi beku; uji paritas di job Linux,
+      # di sini cukup uji unit mesin cepat.
       - name: Uji unit mesin (golden-vector)
         run: cargo test --lib
 
       # v1.76: sinkronkan versi web (npb-version) dengan `version` di
-      # Cargo.toml SEBELUM build — berjalan otomatis pada SETIAP rilis.
-      # Cargo.toml sumber tunggal nomor versi. (v1.82: npb-version hidup
-      # di dalam konstanta src/frontend.rs, bukan assets/index.html.)
+      # Cargo.toml SEBELUM build — Cargo.toml sumber tunggal nomor versi.
       - name: Sinkronkan versi web dengan Cargo.toml
         shell: pwsh
         run: |
@@ -109,19 +124,12 @@ jobs:
       - name: Build (release, x86_64-pc-windows-msvc)
         run: cargo build --release --target x86_64-pc-windows-msvc
 
-      # v1.74: siapkan PAKET PEMBARUAN yang bisa diambil aplikasi langsung
-      # dari repo GitHub (raw.githubusercontent.com - CORS "*" sehingga
-      # aplikasi lokal boleh mengunduh TANPA LOGIN):
+      # v1.74/v1.82: siapkan PAKET PEMBARUAN yang diambil aplikasi
+      # langsung dari repo GitHub (raw.githubusercontent.com - CORS "*"):
       #   dist/VERSION.txt     nomor versi frontend (npb-version)
       #   dist/Bli-update.zip  index.html + Bli.exe (+ CARA-PAKAI.txt)
-      # v1.82: index.html ditulis dari konstanta Rust (src/frontend.rs)
-      # lewat bin ekstrak-frontend — sistem pembaruan tetap memasang file
-      # index.html, jadi ZIP tetap memuatnya (target/frontend/ tidak
-      # dikomit ke repo).
-      # Perbaikan: file paket difilter yang benar-benar ada saja, karena
-      # build MSVC tidak selalu menghasilkan WebView2Loader.dll di folder
-      # target (loader sudah tertanam di dalam exe) - zip tidak boleh
-      # gagal hanya karena satu file tidak ada.
+      # File paket difilter yang benar-benar ada saja (build MSVC tidak
+      # selalu menghasilkan WebView2Loader.dll - loader tertanam di exe).
       - name: Baca versi web dan susun dist/
         id: ver
         shell: pwsh
@@ -146,29 +154,29 @@ jobs:
           Get-ChildItem dist | ForEach-Object { Write-Host ("  {0}  {1} KB" -f $_.Name, [Math]::Round($_.Length/1KB)) }
 
       - name: Bli.exe sebagai artefak (unduh manual, tetap ada)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Bli-windows-x64
           path: target/x86_64-pc-windows-msvc/release/Bli.exe
           if-no-files-found: error
 
-      # v1.75: komit dist/ + Bli.exe segar di akar repo + Cargo.lock hasil
-      # resolusi cargo, agar raw.githubusercontent.com bisa menyajikannya
-      # (raw hanya memuat file yang ada di dalam repo) dan unduhan manual
-      # Bli.exe tidak basi. (v1.82: src/frontend.rs ikut dikomit bila
-      # langkah sinkronisasi versi mengubahnya; assets/index.html sudah
-      # tidak ada lagi.)
-      # v2.91: git add -A — sumber yang diterapkan patcher (v2.9 tertunda
-      # + v2.91) ikut dikomit supaya repo menyimpan sumber UTUH yang
-      # dibangun (pola terapkan-v29), bukan cuma hasil dist/; commit
-      # ber-[ci skip] tidak memicu CI ulang.
-      - name: Komit dist/ ke repo
+      # v1.75/v2.91: komit dist/ + Bli.exe segar di akar repo + Cargo.lock
+      # + sumber hasil patcher, agar raw.githubusercontent.com bisa
+      # menyajikannya; commit ber-[ci skip] tidak memicu CI ulang.
+      # T10: PATH DIBATASI EXPLISIT (dist/, Bli.exe, Bli.s, Cargo.lock,
+      # sumber yang diubah patcher) — bukan `git add -A` bebas; skrip
+      # pemasangan tidak pernah menyentuh path lain di repo.
+      - name: Komit dist/ ke repo (path dibatasi)
         shell: pwsh
         run: |
           git config user.name  "bli-build"
           git config user.email "bli-build@users.noreply.github.com"
           Copy-Item -Force target/x86_64-pc-windows-msvc/release/Bli.exe Bli.exe
-          git add -A
+          # path dibatasi T10 — hanya hasil rilis + sumber yang benar2
+          # diubah langkah di atas (patcher/sinkron versi) yang boleh
+          # masuk; jangan pernah `git add -A`.
+          git add dist Bli.exe Cargo.lock src patches-v29 2>$null
+          git add src 2>$null
           if (git diff --cached --quiet) {
             Write-Host "dist/ tidak berubah - tidak ada yang dikomit"
           } else {
