@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.15">
+<meta name="npb-version" content="v3.16">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3156,6 +3156,12 @@ body .npbModal button.npbPrim:hover:not(:disabled){transform:translateY(-1px)}
     <div class="cpTitle">BACKUP HOST OTOMATIS (HARIAN) <span class="cpStat dim" id="bhTag"></span></div>
     <div class="status" id="bhStatus">Memeriksa backup host&hellip;</div>
     <div class="cpRow"><button class="cpBtn" onclick="bhMuat(true)" title="Periksa ulang SEKARANG: baca kembali cadangan terbaru lalu cocokkan SHA-256 tiap file (uji pemulihan).">PERIKSA ULANG</button><span class="cpStat dim">otomatis saat aplikasi menyala, sekali per hari &middot; retensi bawaan 30 hari &middot; lokasi: FOLDER DATA\BACKUP\HOST\&lt;tanggal&gt;\</span></div>
+   </div>
+   <div class="cpPanel" style="margin-top:14px">
+    <div class="cpTitle">KESEHATAN APLIKASI (HEALTH CENTER) <span class="cpStat dim" id="hcTag"></span></div>
+    <div class="status" id="hcStatus">Memuat kesehatan aplikasi&hellip;</div>
+    <div class="tablewrap" style="max-height:240px"><table><thead><tr><th>Indikator</th><th>Nilai</th></tr></thead><tbody id="hcBody"><tr><td colspan="2">Belum dimuat.</td></tr></tbody></table></div>
+    <div class="cpRow"><button class="cpBtn" onclick="hcMuat(true)" title="Baca ulang indikator kesehatan SEKARANG (server, RAM/CPU proses, permintaan, antrean berat, disk, backup).">MUAT ULANG</button><span class="cpStat dim">server lokal &middot; RAM/CPU proses &middot; permintaan aktif/total/gagal &middot; antrean pekerjaan berat &middot; ruang disk &middot; backup terakhir</span></div>
    </div>
   </div>
  </section>
@@ -11628,6 +11634,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       return "<tr><td>" + escS(fmtWaktu(l.waktu)) + "</td><td>" + escS(l.fitur) + "</td><td>" + escS(l.slot) + "</td><td style=\"word-break:break-all\">" + escS(l.nama) + (l.jumlah > 1 ? " (+" + (l.jumlah - 1) + " lagi)" : "") + "</td><td>" + escS(fmtSize(l.ukuran)) + "</td><td style=\"word-break:break-all\">" + escS(l.backup || "-") + "</td></tr>";
     }).join("") : '<tr><td colspan="6">Belum ada upload.</td></tr>';
     bhMuat();
+    hcMuat();
   }
   window.sumberRender = function () { return sumberRender(); };
 
@@ -11675,6 +11682,53 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }
   }
   window.bhMuat = bhMuat;
+
+  /* v3.16: HEALTH CENTER (blueprint Fase 5 §3.6) — kondisi aplikasi tanpa
+     membuka log teknis: server (versi + waktu aktif), RAM/CPU proses,
+     permintaan aktif/total/gagal, antrean pekerjaan berat, ruang disk
+     folder data, status backup terakhir. Data dari /api/health; segar
+     otomatis saat panel dirender (maks 1x/menit), tombol MUAT ULANG
+     memaksa. */
+  var hcLast = 0;
+  function fmtDur(ms) {
+    var s = Math.floor(ms / 1000);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), d = Math.floor(h / 24);
+    if (d > 0) return d + " hari " + (h % 24) + " jam";
+    if (h > 0) return h + " jam " + m + " menit";
+    if (m > 0) return m + " menit " + (s % 60) + " detik";
+    return s + " detik";
+  }
+  async function hcMuat(force) {
+    var el = $("hcStatus"), tag = $("hcTag"), tb = $("hcBody");
+    if (!el) return;
+    if (!force && Date.now() - hcLast < 60000) return;
+    hcLast = Date.now();
+    el.textContent = "Memuat kesehatan aplikasi...";
+    try {
+      var r = await pj("health", {});
+      var baris = [];
+      baris.push(["Server", "HIDUP \u2014 versi " + (r.versi || "?") + " \u2014 aktif " + fmtDur(r.waktuAktifMs || 0)]);
+      baris.push(["Memori proses (RSS)", r.memori ? fmtSize((r.memori.rssKB || 0) * 1024) : "tidak tersedia"]);
+      baris.push(["Waktu CPU proses", r.cpu ? fmtDur(r.cpu.waktuMs || 0) : "tidak tersedia"]);
+      baris.push(["Permintaan HTTP", "aktif " + ((r.permintaan && r.permintaan.aktif) || 0) + " \u2014 total " + ((r.permintaan && r.permintaan.total) || 0) + " \u2014 gagal " + ((r.permintaan && r.permintaan.gagal) || 0)]);
+      if (r.jobQueue) baris.push(["Antrean pekerjaan berat", "aktif " + (r.jobQueue.aktif || 0) + " / maks " + (r.jobQueue.maks || 0) + " \u2014 menunggu " + (r.jobQueue.antre || 0)]);
+      if (r.disk) baris.push(["Ruang disk " + (r.folderData && r.folderData.ada ? "(" + (r.folderData.nama || "folder data") + ")" : "(folder aplikasi)"), "bebas " + fmtSize(r.disk.bebasByte || 0) + " dari " + fmtSize(r.disk.totalByte || 0)]);
+      else baris.push(["Ruang disk", "tidak tersedia"]);
+      var bk = r.backup || {};
+      baris.push(["Backup host terakhir", !bk.ada ? "folder data belum dipilih" : (bk.terakhir ? bk.terakhir + " \u2014 integritas " + (bk.integritas === "ok" ? "TERVERIFIKASI" : bk.integritas) + " \u2014 retensi " + (bk.jumlah || 0) + "/" + (bk.retensi || 0) : "belum ada cadangan")]);
+      baris.push(["Pekerjaan hapus cache", r.cache && r.cache.jalan ? "SEDANG BERJALAN" : "tidak sedang berjalan"]);
+      el.textContent = "Kondisi aplikasi terkini (baca-saja \u2014 tanpa membuka log teknis).";
+      if (tag) tag.textContent = "OK";
+      if (tb) tb.innerHTML = baris.map(function (b) {
+        return "<tr><td>" + escS(b[0]) + "</td><td style=\"word-break:break-all\">" + escS(b[1]) + "</td></tr>";
+      }).join("");
+    } catch (e) {
+      el.textContent = "Kesehatan aplikasi tidak terbaca (" + errMsg(e) + ").";
+      if (tag) tag.textContent = "";
+      if (tb) tb.innerHTML = '<tr><td colspan="2">Belum dimuat.</td></tr>';
+    }
+  }
+  window.hcMuat = hcMuat;
 
   /* ---------- pemilih file untuk slot (satu input dipakai bergantian) ---------- */
   window.sumberPick = function (key) {

@@ -295,12 +295,13 @@ dependencies = [
 
 [[package]]
 name = "bli"
-version = "3.15.0"
+version = "3.16.0"
 dependencies = [
  "argon2",
  "flate2",
  "getrandom 0.3.4",
  "hmac",
+ "libc",
  "percent-encoding",
  "raw-window-handle",
  "rfd",

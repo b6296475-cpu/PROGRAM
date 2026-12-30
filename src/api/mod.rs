@@ -39,6 +39,7 @@ use std::time::UNIX_EPOCH;
 mod berkas;
 mod cache;
 mod deteksi;
+mod kesehatan;
 mod mesin;
 mod otp;
 mod pembaruan;
@@ -116,6 +117,14 @@ pub enum Reply {
 impl Reply {
     pub fn ok_json(v: serde_json::Value) -> Self {
         Reply::Json(200, v)
+    }
+    /// v3.16 (Fase 5 Health Center): kode status HTTP balasan — dipakai
+    /// penghitung permintaan server (status >= 500 = galat aplikasi).
+    pub fn status(&self) -> u16 {
+        match self {
+            Reply::Json(s, _) => *s,
+            Reply::Raw { status, .. } => *status,
+        }
     }
 }
 
@@ -227,6 +236,9 @@ pub fn handle_api(
         // baca-saja (uji pemulihan: cadangan terbaru di-hash ulang);
         // semua pengguna boleh melihat (kesehatan aplikasi, ala /versions).
         ("POST", "/api/backup/status") => api_backup_status(state, body),
+        // v3.16 (blueprint Fase 5 §3.6 Health Center): agregasi kesehatan
+        // aplikasi — baca-saja, semua pengguna (lihat src/api/kesehatan.rs).
+        ("POST", "/api/health") => kesehatan::api_health(state, body),
         ("POST", "/api/versions") => {
             let v = update::versions_info(state);
             // v3.9 (Fase 2 §3.2): statistik kolam pekerjaan berat —

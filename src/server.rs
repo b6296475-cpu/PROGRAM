@@ -270,6 +270,20 @@ fn handle_request(state: &Arc<AppState>, req: tiny_http::Request) {
 /// berat di thread kolam jobq): baca isi (POST/PUT, batas per endpoint),
 /// rute, balas, dan trim heap bila berat.
 fn layani(state: Arc<AppState>, mut req: tiny_http::Request, method: String, raw_url: String, token: String) {
+    // v3.16 (Fase 5 Health Center): statistik permintaan — total/aktif
+    // dihitung di SATU titik ini (semua permintaan HTTP lewat layani);
+    // guard memastikan "aktif" turun di semua jalur keluar (termasuk
+    // balasan 413 di bawah dan kepanikan yang sudah ditangkap).
+    state.req.total.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    state.req.aktif.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    struct AktifGuard(std::sync::Arc<AppState>);
+    impl Drop for AktifGuard {
+        fn drop(&mut self) {
+            self.0.req.aktif.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    let _aktif = AktifGuard(state.clone());
+
     let mut body: Vec<u8> = Vec::new();
     if method == "POST" || method == "PUT" {
         let path_only = raw_url.split('?').next().unwrap_or("");
@@ -290,6 +304,11 @@ fn layani(state: Arc<AppState>, mut req: tiny_http::Request, method: String, raw
         Reply::Json(500, serde_json::json!({ "error": "Kesalahan internal", "code": "UnknownError" }))
     });
 
+    // v3.16: balasan >= 500 = galat aplikasi (pekerjaan gagal) —
+    // 4xx adalah galat klien (parameter/izin), bukan kondisi aplikasi.
+    if reply.status() >= 500 {
+        state.req.gagal.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     let berat = api::is_berat(&method, raw_url.split('?').next().unwrap_or(""));
     let _ = req.respond(build_response(reply));
 

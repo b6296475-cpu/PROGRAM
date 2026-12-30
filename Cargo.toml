@@ -1,5 +1,11 @@
 [package]
 name = "bli"
+# v3.16: BLUEPRINT Fase 5 §3.6 batch-1 — HEALTH CENTER: POST /api/health
+# (baca-saja; src/api/kesehatan.rs) — versi + waktu aktif, RAM/CPU proses
+# (best-effort per platform: /proc Linux, Win32 API Windows), permintaan
+# aktif/total/gagal (penghitung atomik di server::layani), antrean
+# pekerjaan berat, ruang disk, status backup + integritas; panel
+# KESEHATAN APLIKASI di frontend.
 # v3.15: BLUEPRINT Fase 3 §3.4 batch-3 — versi skema IndexedDB frontend
 # EKSPLISIT (DB_VERSION 9->10 + store meta + peta migrasi DB_MIGRASI +
 # validasi; riwayat versi terdokumentasi) + AUDIT impor-ulang tanpa
@@ -39,7 +45,7 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-version = "3.15.0"
+version = "3.16.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
@@ -73,6 +79,10 @@ hmac = "0.12"
 # PHC string/rand/zeroize tidak dipakai — hanya hash mentah ke hex.
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 
+# v3.16 (Fase 5 Health Center): statvfs ruang disk + clock CPU di Linux.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 tao = "0.38"
 wry = "0.58"
@@ -95,6 +105,11 @@ windows-sys = { version = "0.59", features = [
     # v3.00 (blueprint T7): DPAPI CryptProtectData/CryptUnprotectData
     # untuk token bot Telegram di config.json (src/rahasia.rs).
     "Win32_Security_Cryptography",
+    # v3.16 (Fase 5 Health Center): RAM proses (GetProcessMemoryInfo) +
+    # waktu CPU (GetProcessTimes — Win32_System_Threading sudah aktif) +
+    # ruang disk (GetDiskFreeSpaceExW).
+    "Win32_System_ProcessStatus",
+    "Win32_Storage_FileSystem",
 ] }
 
 # build.rs: kompres frontend (konstanta Rust src/frontend.rs) -> gzip agar

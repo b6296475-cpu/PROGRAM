@@ -142,8 +142,35 @@ pub struct AppState {
     /// v2.99 (blueprint T3): sesi login backend (token->sesi, TTL 12 jam,
     /// di memori per-jalannya aplikasi) + penghitung rate-limit login.
     pub auth: Mutex<crate::auth::AuthState>,
+    /// v3.16 (blueprint Fase 5 §3.6 Health Center): waktu server ini
+    /// menyala (epoch ms) — dasar "waktu aktif".
+    pub mulai_ms: u64,
+    /// v3.16: statistik permintaan HTTP (aktif = sedang diproses,
+    /// total = semua, gagal = balasan status >= 500).
+    pub req: ReqStat,
     #[cfg(windows)]
     pub proxy: Mutex<Option<LoopProxy>>,
+}
+
+/// v3.16 (Fase 5 §3.6): penghitung permintaan Health Center — atomik,
+/// dibaca /api/health, ditambah satu titik di server::layani.
+#[derive(Default)]
+pub struct ReqStat {
+    pub aktif: std::sync::atomic::AtomicUsize,
+    pub total: std::sync::atomic::AtomicU64,
+    pub gagal: std::sync::atomic::AtomicU64,
+}
+
+impl ReqStat {
+    pub fn total(&self) -> u64 {
+        self.total.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    pub fn gagal(&self) -> u64 {
+        self.gagal.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    pub fn aktif(&self) -> usize {
+        self.aktif.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 impl AppState {
@@ -178,6 +205,8 @@ impl AppState {
             custom_cache: Mutex::new(None),
             cache_job: Mutex::new(crate::cache::CacheJob::idle()),
             auth: Mutex::new(crate::auth::AuthState::default()),
+            mulai_ms: crate::timefmt::now_ms(),
+            req: ReqStat::default(),
             #[cfg(windows)]
             proxy: Mutex::new(None),
         };

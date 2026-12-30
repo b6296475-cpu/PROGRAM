@@ -32,6 +32,7 @@ header `X-NPB-Token` sesi aplikasi (server.rs route → 401 bila beda).
 | /api/fs/mkdir,touch,remove | POST | {root,path} | ringan | remove: hanya kosong/di-cek; v3.00: tolak symlink (T5) |
 | /api/log | POST | {level,msg} | ringan | log aplikasi (juga host log sendiri) |
 | /api/backup/status | POST | — | ringan | v3.12: status backup host harian + uji pemulihan (baca-saja, semua pengguna) |
+| /api/health | POST | — | ringan | v3.16 (Fase 5 §3.6): agregasi Health Center — baca-saja, semua pengguna (src/api/kesehatan.rs) |
 | /api/versions | POST | — | ringan | versi aktif/bawaan/backup |
 | /api/update/apply | POST | {session?} | ringan | v2.99: bypass OTP hanya sesi ADMIN (T3); tanpa sesi = jalur operator (OTP) |
 | /api/update/download | POST | {repo} | ringan | host mengunci SHA; repo tersimpan admin menang |
@@ -251,7 +252,7 @@ Pengamatan awal untuk Fase 2 (Performance):
 | 2 — Performance | CSV, RAM, konkurensi, cache, UI | IN_PROGRESS — batch-1 ITB (v3.4), batch-2 DPD (v3.5), batch-3 KKSO+EXPDATE (v3.6), batch-4 LINE00 (v3.7) mesin CSV selesai; batch-5 ANTREAN KERJA BERAT (v3.9, §3.2 job queue) selesai; sisa: profil rilis / cache-evaluasi / worker frontend (non-inti) | v3.4–v3.7, v3.9 |
 | 3 — Architecture/Data | Modularisasi, repository layer, migrasi | IN_PROGRESS — batch-1 v3.13 lapisan penyimpanan host; batch-2 v3.14 modularisasi api.rs; batch-3 v3.15 skema IndexedDB eksplisit + audit impor-ulang; sisa non-inti: audit import pipeline lain bila ada kebutuhan | v3.13–v3.15 |
 | 4 — Automation | Updater tanda tangan, backup terjadwal/retensi, CI least-privilege | COMPLETED SELURUHNYA (T10 v3.10; T8 v3.11 — audit T1-T12 tertutup; backup terjadwal §3.5 v3.12) | v3.10–v3.12 |
-| 5 — Interface | Health Center, Diagnostic Center | PLANNED | — |
+| 5 — Interface | Health Center, Diagnostic Center | IN_PROGRESS — batch-1 v3.16 Health Center (/api/health + panel frontend: server/uptime, RAM/CPU proses, permintaan aktif/total/gagal, jobQueue, disk, backup terakhir+integritas); sisa: Diagnostic Center (ringkasan error, durasi per modul, ekspor diagnostik tersaring) | v3.16 |
 
 Uji regresi khusus keamanan: tests/security_flow.rs (4 uji negatif:
 origin guard, batas per endpoint, sanity RNG, tolak symlink) +
@@ -272,7 +273,12 @@ migrasi/validasi/meta atomik; store MODULES konsisten DB_STORES;
 audit impor-ulang tanpa duplikasi — riwayat "date:", Hasil_Proses per
 tanggal create:true, Data_Diproses per nama, manifest per kunci slot,
 backup uniqueName = riwayat disengaja).
-Semua 30 suite (216 uji) wajib hijau sebelum rilis tiap batch.
+tests/health_flow.rs (1 uji: balasan health lengkap + penghitung
+total naik + gagal naik tepat 1 untuk 500 nyata (403 tak dihitung) +
+aktif terukur tidak menumpuk) + unit src/api/kesehatan.rs (3 uji:
+parser VmRSS, parser CPU ticks (comm berkurung), pembaca platform
+tak panik).
+Semua 31 suite (220 uji) wajib hijau sebelum rilis tiap batch.
 
 ## 3. Rencana batch berikutnya (urut, satu batch per rilis)
 
@@ -365,13 +371,25 @@ Semua 30 suite (216 uji) wajib hijau sebelum rilis tiap batch.
     via uniqueName = riwayat yang MEMANG disengaja, bukan duplikasi) —
     hasil audit dipatri lewat uji statis tests/frontend_skema.rs
     (pola kunci berubah tanpa sengaja = uji merah).
-18. Berikutnya (satu batch per rilis): Fase 5 Interface — Health
-    Center / Diagnostic Center (bahan status backup/versions/jobQueue
-    kini tersedia di API; endpoint baru kini tinggal satu baris router
-    + satu modul keluarga) — ATAU sisa audit Fase 3 bila ada temuan
-    baru; urutan menunggu prioritas pemilik.
+18. ~~Fase 5 batch-1: Health Center~~ — SELESAI di v3.16: POST
+    /api/health (modul keluarga baru src/api/kesehatan.rs — manfaat
+    langsung modularisasi v3.14) + panel KESEHATAN APLIKASI di SUMBER.
+    Isi: versi + waktu aktif server; RAM proses (RSS) + total waktu CPU
+    (best-effort per platform — Linux /proc, Windows Win32 API; gagal
+    baca → null, tidak bohong; CPU = total user+kernel yang akurat,
+    bukan persen sesaat rawan menyesatkan); permintaan aktif/total/
+    gagal (penghitung atomik satu titik di server::layani — guard Drop
+    agar aktif tak bocor di jalur apa pun; gagal = status >= 500 saja,
+    4xx = galat klien); antrean pekerjaan berat (jobq); ruang disk
+    drive folder data (statvfs / GetDiskFreeSpaceExW); backup terakhir
+    + integritas (uji pemulihan dibaca ulang) + status pekerjaan cache.
+19. Berikutnya (satu batch per rilis): Fase 5 batch-2 Diagnostic
+    Center — ringkasan error (kode/waktu/modul), durasi proses per
+    modul + statistik impor, pemeriksaan koneksi/izin folder, ekspor
+    laporan diagnostik DENGAN PENYARINGAN rahasia/token (§3.6).
 
 Riwayat batch terbaru:
+- v3.16 — Fase 5 batch-1: Health Center (/api/health + panel frontend).
 - v3.15 — Fase 3 batch-3: skema IndexedDB eksplisit + audit impor-ulang tanpa duplikasi.
 - v3.14 — Fase 3 batch-2: modularisasi api.rs (router + 7 modul keluarga; tanpa perubahan perilaku).
 - v3.13 — Fase 3 batch-1: lapisan penyimpanan host + versi skema + migrasi tervalidasi.

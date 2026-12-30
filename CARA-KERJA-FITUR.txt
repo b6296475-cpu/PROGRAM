@@ -465,3 +465,15 @@ skema tersimpan DI DALAM database itu sendiri. Impor/proses ulang
 tidak membuat duplikasi: hasil per tanggal menimpa tanggal yang
 sama, file sumber menimpa nama yang sama, slot menimpa slot yang
 sama (yang menambah hanya riwayat BACKUP upload — memang disengaja).
+
+17. KESEHATAN APLIKASI / HEALTH CENTER (v3.16)
+----------------------------------------------
+Panel "KESEHATAN APLIKASI (HEALTH CENTER)" di tab SUMBER menampilkan
+kondisi aplikasi tanpa perlu membuka log teknis: status server +
+versi + lama menyala, memori (RSS) dan waktu CPU proses, jumlah
+permintaan aktif/total/gagal, antrean pekerjaan berat, ruang disk
+folder data, backup host terakhir + integritasnya, dan status
+pekerjaan hapus cache. Tombol MUAT ULANG membaca ulang datanya
+(otomatis juga setiap panel dibuka, paling banter 1x per menit).
+Angka RAM/CPU adalah KONDISI SEJENAK aplikasi - berguna saat
+melaporkan masalah ("aplikasi lambat", "kenapa memakan memori").
