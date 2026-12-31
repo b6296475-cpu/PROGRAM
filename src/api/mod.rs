@@ -41,6 +41,7 @@ mod cache;
 mod deteksi;
 mod diagnostik;
 mod kesehatan;
+mod tesmalam;
 /// v3.18: penyaring rahasia dipakai tes otomatis (crate::tes_otomatis).
 pub use diagnostik::saring_rahasia;
 mod mesin;
@@ -249,6 +250,7 @@ pub fn handle_api(
         // v3.18 (tes otomatis harian): TES SEKARANG — admin; sama seperti
         // putaran harian latar + laporan Telegram.
         ("POST", "/api/tesotomatis/run") => diagnostik::api_tesotomatis_run(state, body),
+        ("POST", "/api/tesmalam") => tesmalam::api_tesmalam(state, body),
         ("POST", "/api/diagnostic/export") => diagnostik::api_diagnostic_export(state, body),
         ("POST", "/api/versions") => {
             let v = update::versions_info(state);

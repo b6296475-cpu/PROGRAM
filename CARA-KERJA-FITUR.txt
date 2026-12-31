@@ -544,3 +544,38 @@ Tombol "TES SEKARANG + LAPOR TELEGRAM" di panel DIAGNOSTIK
 Hasil tes terakhir juga tampil di baris "Tes otomatis terakhir"
 ringkasan diagnostik. Tes hanya memakai file contoh kecil dan
 folder sementara - data Anda tidak tersentuh.
+
+20. TES MALAM OTOMATIS - TANPA APLIKASI DIBUKA - v3.22
+-------------------------------------------------------
+(Permintaan pemilik: "komputer saya memang nyala terus akan
+tetapi tidak selalu dibuka aplikasinya... mengetes fungsi-fungsi
+aplikasi setiap harinya atau setiap jam 00:00".)
+
+Sekali dipasang, Windows sendiri yang menjalankan tesnya: tugas
+terjadwal "NPB NYELL Tes Malam" menjalankan aplikasi dalam MODE
+DIAM (Bli.exe --tes-diam) SETIAP HARI JAM 00:00 - aplikasi
+menjalankan 9 pemeriksaan inti yang sama dengan tes harian
+(v3.18), mengirim hasilnya ke bot Telegram PENGATURAN, lalu
+menutup dirinya - TANPA membuka jendela aplikasi.
+
+Cara memasang (sekali saja, khusus admin):
+1. Buka fitur DIAGNOSTIK (menu aplikasi).
+2. Tekan tombol "PASANG TES MALAM (00:00)".
+3. Selesai - mulai besok jam 00:00 tes jalan sendiri. Status
+   pemasangan tampil di sebelah tombol; tekan "LEPAS TES MALAM"
+   bila ingin menghentikan.
+
+Syarat: komputer MENYALA dan akun Windows tetap LOGIN saat
+jam 00:00 (tugas memakai akun Anda supaya bot Telegram dan
+rahasia terbaca sama seperti aplikasi biasa). Bila komputer
+mati/tidak login jam 00:00, tes hari itu tetap berjalan begitu
+aplikasi dibuka (jalan belakang, pengganti).
+
+Anti-dobel: bila aplikasi sedang terbuka menjelang tengah
+malam, tes latar di DALAM aplikasi menunda dirinya pukul
+00:00-00:30 supaya laporan tidak terkirim dua kali - tugas
+jam 00:00 yang memegang pergantian hari. Hasil tes malam
+tercatat sama (tes-otomatis.json) dan tampil di baris "Tes
+otomatis terakhir" panel DIAGNOSTIK.
+Catatan: bila pemasangan ditolak Windows, jalankan aplikasi
+sekali sebagai administrator lalu ulangi tombolnya.

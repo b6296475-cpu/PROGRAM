@@ -292,7 +292,7 @@ modul tercatat via proses dpddup NYATA 2x; ekspor 403 tanpa sesi /
 penanda saringan muncul, teks baris tetap terbaca) + unit
 src/api/diagnostik.rs (3 uji: saring heks/token, saring field JSON,
 parser baris log).
-Semua 35 suite (238 uji) wajib hijau sebelum rilis tiap batch.
+Semua 36 suite (243 uji) wajib hijau sebelum rilis tiap batch.
 Uji audit input-jahat permanen: tests/audit_flow.rs (v3.17.1 — 25
 probe: JSON rusak/null/array, tipe salah, NUL byte di path, nama file
 300 karakter, username 5000 karakter, body 100KB di endpoint ringan,
@@ -434,6 +434,21 @@ Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
 (baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.22 — TES MALAM OTOMATIS TANPA APLIKASI DIBUKA (permintaan
+  pemilik: "komputer saya memang nyala terus akan tetapi tidak
+  selalu dibuka aplikasinya... setiap jam 00:00"): mode diam
+  `Bli.exe --tes-diam` (winapp — satu putaran tes otomatis + lapor
+  Telegram, tanpa jendela, lalu keluar; jalur/config sama dengan
+  aplikasi normal); tugas Penjadwal Windows NAMA_TUGAS "NPB NYELL
+  Tes Malam" harian 00:00 (schtasks /Create /TN /TR "/SC DAILY
+  /ST 00:00 /F"); pasang/lepas/status lewat POST /api/tesmalam
+  (sesi_admin_guard; seam uji BLI_SCHTASKS_BIN) + tombol panel
+  DIAGNOSTIK (admin); ANTI-DOBEL: thread tes harian menunda
+  putaran pukul 00:00-00:30 (mode diam memegang pergantian hari;
+  fallback tetap: bila tugas gagal, tes jalan saat aplikasi
+  dibuka). Uji: unit tesmalam (rakit_tr, diminta, jalankan_diam)
+  + tesmalam_flow (gerbang admin semua-OS; pasang/lepas/status/
+  idempoten via schtasks tiruan unix).
 - v3.21 — LAPORAN ITB + URUT A-Z LOKASI (permintaan pemilik): (1)
   kolom GROSS CSV ITEM TIDAK BERGERAK (utama + history) TERFORMAT
   pemisah ribuan id-ID (fmt_num_id: 5000 -> "5.000"; desimal

@@ -28,6 +28,7 @@ pub mod server;
 pub mod state;
 pub mod store;
 pub mod tes_otomatis;
+pub mod tesmalam;
 pub mod terapkan_v29;
 pub mod timefmt;
 pub mod update;

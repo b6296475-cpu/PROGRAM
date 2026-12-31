@@ -372,7 +372,20 @@ pub fn mulai(state: std::sync::Arc<AppState>) {
                 let sudah = baca_terakhir(&state)
                     .and_then(|v| v.get("tanggal").and_then(|t| t.as_str()).map(|s| s.to_string()))
                     .unwrap_or_default();
-                if hari != sudah {
+                // v3.22 ANTI-DOBEL: TES MALAM (penjadwal 00:00, mode diam
+                // --tes-diam) "memegang" pergantian hari. Cek yang jatuh
+                // pukul 00:00-00:30 MENUNDA putarannya (tidak jalan sekarang)
+                // supaya aplikasi yang kebetulan terbuka tidak mengirim
+                // laporan kedua; cek jam berikutnya (>= 01:xx) melihat status
+                // tanggal sudah terisi oleh mode diam -> tidak dobel. Bila
+                // mode diam TIDAK terpasang / komputer mati jam 00:00, status
+                // belum terisi dan cek >= 01:xx tetap menjalankan tes hari
+                // itu (hanya lebih awal dari biasanya).
+                let menit_hari = {
+                    let t = crate::timefmt::civil_from_ms(crate::timefmt::now_ms());
+                    (t.hour * 60 + t.min) as u32
+                };
+                if hari != sudah && menit_hari >= 30 {
                     let st = state.clone();
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         putaran(&st)

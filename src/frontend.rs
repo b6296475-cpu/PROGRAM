@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.21">
+<meta name="npb-version" content="v3.22">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3253,7 +3253,7 @@ body .npbModal button.npbPrim:hover:not(:disabled){transform:translateY(-1px)}
     <div class="cpTitle">DIAGNOSTIK (DIAGNOSTIC CENTER) <span class="cpStat dim" id="dgTag"></span></div>
     <div class="status" id="dgStatus">Memuat diagnostik&hellip;</div>
     <div class="tablewrap" style="max-height:260px"><table><thead><tr><th>Item</th><th>Nilai</th></tr></thead><tbody id="dgBody"><tr><td colspan="2">Belum dimuat.</td></tr></tbody></table></div>
-    <div class="cpRow"><button class="cpBtn" onclick="dgMuat(true)" title="Baca ulang diagnostik SEKARANG: statistik modul (durasi proses), galat terbaru, izin folder data, koneksi pembaruan.">MUAT ULANG</button><button class="cpBtn" onclick="dgEkspor()" title="Unduh laporan diagnostik lengkap sebagai file teks (KHUSUS ADMIN; rahasia/token otomatis disaring dari laporan).">UNDUH LAPORAN DIAGNOSTIK</button><button class="cpBtn" onclick="tesOtoRun()" title="Jalankan TES OTOMATIS sekarang: 9 pemeriksaan inti aplikasi (mesin, keamanan, penyimpanan, folder data) lalu kirim ringkasan ke bot Telegram PENGATURAN. Tes yang sama juga berjalan sendiri sekali per hari di latar belakang.">TES SEKARANG + LAPOR TELEGRAM</button><span class="cpStat dim">durasi proses modul &middot; galat terbaru &middot; izin folder &middot; koneksi &middot; unduh laporan (admin)</span></div>
+    <div class="cpRow"><button class="cpBtn" onclick="dgMuat(true)" title="Baca ulang diagnostik SEKARANG: statistik modul (durasi proses), galat terbaru, izin folder data, koneksi pembaruan.">MUAT ULANG</button><button class="cpBtn" onclick="dgEkspor()" title="Unduh laporan diagnostik lengkap sebagai file teks (KHUSUS ADMIN; rahasia/token otomatis disaring dari laporan).">UNDUH LAPORAN DIAGNOSTIK</button><button class="cpBtn" onclick="tesOtoRun()" title="Jalankan TES OTOMATIS sekarang: 9 pemeriksaan inti aplikasi (mesin, keamanan, penyimpanan, folder data) lalu kirim ringkasan ke bot Telegram PENGATURAN. Tes yang sama juga berjalan sendiri sekali per hari di latar belakang.">TES SEKARANG + LAPOR TELEGRAM</button><button class="cpBtn" id="tesMalamBtn" onclick="tesMalamAksi()" title="v3.22: daftarkan tugas Penjadwal Windows yang menjalankan TES OTOMATIS diam-diam (tanpa membuka aplikasi) SETIAP HARI jam 00:00 lalu lapor ke bot Telegram. Komputer cukup MENYALA + akun Windows tetap login. Tekan lagi untuk MELEPAS. Khusus admin.">PASANG TES MALAM (00:00)</button><span class="cpStat dim" id="tesMalamStat">memeriksa...</span><span class="cpStat dim">durasi proses modul &middot; galat terbaru &middot; izin folder &middot; koneksi &middot; unduh laporan (admin)</span></div>
    </div>
   </div>
  </section>
@@ -11736,6 +11736,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     bhMuat();
     hcMuat();
     dgMuat();
+    tesMalamMuat();
   }
   window.sumberRender = function () { return sumberRender(); };
 
@@ -11938,6 +11939,58 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }
   }
   window.tesOtoRun = tesOtoRun;
+
+  /* v3.22: TES MALAM OTOMATIS — tugas Penjadwal Windows menjalankan
+     mode diam (Bli.exe --tes-diam: satu putaran tes + laporan
+     Telegram, tanpa jendela) SETIAP HARI jam 00:00. Komputer cukup
+     menyala; aplikasi tidak perlu dibuka (permintaan pemilik).
+     Pasang/lepas dari panel DIAGNOSTIK — khusus admin. */
+  var tesMalamTerpasang = false;
+  function tesMalamLabel(terpasang) {
+    var b = $("tesMalamBtn");
+    if (b) b.textContent = terpasang ? "LEPAS TES MALAM" : "PASANG TES MALAM (00:00)";
+  }
+  async function tesMalamMuat() {
+    var s = $("tesMalamStat");
+    try {
+      var r = await pj("tesmalam", {});
+      if (r && r.error && r.code === "AdminOnly") {
+        if (s) s.textContent = "TES MALAM: pasang/lepas hanya untuk ADMIN.";
+        tesMalamLabel(false);
+        return;
+      }
+      if (!r || typeof r.ok !== "boolean") throw new Error("balasan tidak dikenal");
+      tesMalamTerpasang = !!r.terpasang;
+      tesMalamLabel(tesMalamTerpasang);
+      if (s) s.textContent = tesMalamTerpasang
+        ? "TERPASANG \u2014 tes jalan sendiri tiap hari jam " + (r.jam || "00:00") + " walau aplikasi tidak dibuka (komputer harus menyala)."
+        : "belum terpasang \u2014 tanpa ini, tes harian hanya jalan saat aplikasi dibuka.";
+    } catch (e) {
+      if (s) s.textContent = "TES MALAM: tidak terbaca (" + errMsg(e) + ").";
+    }
+  }
+  window.tesMalamMuat = tesMalamMuat;
+  window.tesMalamAksi = async function () {
+    var s = $("tesMalamStat"), b = $("tesMalamBtn");
+    if (b) b.disabled = true;
+    if (s) s.textContent = "Memproses (penjadwal Windows)...";
+    try {
+      var r = await pj("tesmalam", { aksi: tesMalamTerpasang ? "lepas" : "pasang" });
+      if (r && r.error && r.code === "AdminOnly") {
+        if (s) s.textContent = "TES MALAM: hanya untuk ADMIN \u2014 masuk sebagai admin lalu ulangi.";
+        return;
+      }
+      if (r && r.error) throw new Error(r.error);
+      if (!r || typeof r.ok !== "boolean") throw new Error("balasan tidak dikenal");
+      tesMalamTerpasang = !!r.terpasang;
+      tesMalamLabel(tesMalamTerpasang);
+      if (s) s.textContent = tesMalamTerpasang
+        ? "\u2713 TERPASANG \u2014 mulai besok jam " + (r.jam || "00:00") + " aplikasi mengetes sendiri diam-diam (tanpa dibuka) & lapor ke Telegram. Komputer harus menyala."
+        : "\u2713 Tugas tes malam DILEPAS \u2014 tes harian kembali hanya saat aplikasi dibuka.";
+    } catch (e) {
+      if (s) s.textContent = "\u2717 Gagal (" + errMsg(e) + ") \u2014 coba lagi; bila berlanjut, jalankan aplikasi sebagai administator sekali lalu ulangi.";
+    } finally { if (b) b.disabled = false; }
+  };
 
   /* ---------- pemilih file untuk slot (satu input dipakai bergantian) ---------- */
   window.sumberPick = function (key) {
@@ -13513,6 +13566,38 @@ mod tests {
         assert!(
             INDEX_HTML.contains("\\.\\d{3})+,\\d{1,2}"),
             "pola kenali-format id-ID di fmtUang hilang"
+        );
+    }
+
+    #[test]
+    fn test_tes_malam_otomatis() {
+        // v3.22 — permintaan pemilik: "komputer saya memang nyala terus
+        // akan tetapi tidak selalu dibuka aplikasinya... mengetes
+        // fungsi-fungsi aplikasi setiap harinya atau setiap jam 00:00".
+        // Tombol pasang/lepas di panel DIAGNOSTIK + status + JS aksi.
+        assert!(
+            INDEX_HTML.contains("PASANG TES MALAM (00:00)"),
+            "tombol PASANG TES MALAM tidak ada di panel DIAGNOSTIK"
+        );
+        assert!(
+            INDEX_HTML.contains("id=\"tesMalamStat\""),
+            "status tes malam (tesMalamStat) tidak ada"
+        );
+        assert!(
+            INDEX_HTML.contains("tesMalamMuat();"),
+            "pemuatan status tes malam tidak dipanggil saat panel dibuka"
+        );
+        assert!(
+            INDEX_HTML.contains("pj(\"tesmalam\", { aksi:"),
+            "aksi pasang/lepas tidak memanggil endpoint /api/tesmalam"
+        );
+        assert!(
+            INDEX_HTML.contains("LEPAS TES MALAM"),
+            "label tombol LEPAS saat tugas terpasang tidak ada"
+        );
+        assert!(
+            INDEX_HTML.contains("komputer harus menyala"),
+            "keterangan syarat komputer menyala tidak ada"
         );
     }
 }

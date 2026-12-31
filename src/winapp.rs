@@ -98,6 +98,25 @@ pub fn run() {
         .map(PathBuf::from)
         .unwrap_or_else(|| local_dir.join("config.json"));
 
+    // v3.22: MODE DIAM TES MALAM — `Bli.exe --tes-diam` (dijalankan
+    // Penjadwal Windows tiap hari 00:00, lihat tesmalam.rs): satu
+    // putaran tes otomatis + laporan Telegram, TANPA membuka jendela,
+    // lalu keluar. Jalur/config SAMA dengan aplikasi normal sehingga
+    // rahasia DPAPI dan bot Telegram terbaca.
+    if crate::tesmalam::diminta() {
+        let state = std::sync::Arc::new(AppState::new(
+            crate::state::new_token(),
+            exe_dir.clone(),
+            config_path.clone(),
+        ));
+        let (lulus, gagal, _dilewati, terkirim) = crate::tesmalam::jalankan_diam(&state);
+        println!(
+            "TES MALAM (mode diam): {} lulus, {} gagal, telegram={}",
+            lulus, gagal, terkirim
+        );
+        return; // selesai — jangan lanjut membuka jendela aplikasi
+    }
+
     // v3.3 (blueprint T11): JALUR DARURAT rollback TANPA sesi —
     // `Bli.exe --rollback <nama>` dari Command Prompt (atau
     // `Bli.exe --rollback __bawaan__` untuk kembali ke versi bawaan exe).
