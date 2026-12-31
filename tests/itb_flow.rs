@@ -2,7 +2,8 @@
 // referensi pengguna (zip scripts.zip):
 //   1. test_item_tidak_bergerak.py    — layout 12 kolom + sumber field
 //   2. test_item_tidak_bergerak_v2.py — koreksi user: lt dari masterdc
-//                                       (fallback trnh1), depo Y/N ketplu,
+//                                       (fallback trnh1), depo ketplu
+//                                       (PLU tidak di ketplu -> DRY, v3.21),
 //                                       filter ptag R/r case-insensitive,
 //                                       acost kosong -> gross 0
 //   3. test_nan_stock.py              — cell stock KOSONG -> 0 (NaN-safe),
@@ -359,7 +360,7 @@ fn uji_itb_layout_dan_sumber_field() {
     pf.cek(kolom(&r1, "depo", header) == "DEPO-0001", "depo=DEPO-0001 (nilai KET ketplu — v2.6, bukan lagi hanya Y)", &kolom(&r1, "depo", header));
     pf.cek(kolom(&r1, "stock06", header) == "5", "stock06=5 (H-1, dari trnh1)", &kolom(&r1, "stock06", header));
     pf.cek(kolom(&r1, "stock04", header) == "5", "stock04=5 (H-3)", &kolom(&r1, "stock04", header));
-    pf.cek(kolom(&r1, "gross", header) == "5000", "gross = acost*stock06 = 5000", &kolom(&r1, "gross", header));
+    pf.cek(kolom(&r1, "gross", header) == "5.000", "gross = acost*stock06 = 5000, TERFORMAT ribuan (v3.21)", &kolom(&r1, "gross", header));
     pf.cek(
         !main_csv.to_lowercase().contains("nan"),
         "output utama tidak ada 'nan'",
@@ -487,9 +488,9 @@ fn uji_itb_layout_dan_sumber_field() {
     pf.cek(kolom(&r3, "lt", header) == "LT03", "1003 LT=LT03 (fallback trnh1 saat masterdc kosong)", &kolom(&r3, "lt", header));
     pf.cek(kolom(&r4, "lt", header) == "A04", "1004 LT=A04 (masterdc)", &kolom(&r4, "lt", header));
 
-    // depo = nilai KET dari ketplu (v2.6); PLU tidak di ketplu -> N
+    // depo = nilai KET dari ketplu (v2.6); PLU tidak di ketplu -> DRY (v3.21)
     pf.cek(kolom(&r1, "depo", header) == "DEPO-1001", "1001 depo=DEPO-1001 (nilai KET ketplu)", &kolom(&r1, "depo", header));
-    pf.cek(kolom(&r3, "depo", header) == "N", "1003 depo=N", &kolom(&r3, "depo", header));
+    pf.cek(kolom(&r3, "depo", header) == "DRY", "1003 depo=DRY (v3.21, dulu N)", &kolom(&r3, "depo", header));
     pf.cek(kolom(&r4, "depo", header) == "DEPO-1004", "1004 depo=DEPO-1004", &kolom(&r4, "depo", header));
 
     // stock06 (H-1) & stock04 (H-3)
@@ -498,9 +499,9 @@ fn uji_itb_layout_dan_sumber_field() {
     pf.cek(kolom(&r3, "stock06", header) == "8", "1003 stock06=8", &kolom(&r3, "stock06", header));
     pf.cek(kolom(&r4, "stock06", header) == "2", "1004 stock06=2", &kolom(&r4, "stock06", header));
 
-    // gross = acost * stock06 (acost kosong -> 0)
-    pf.cek(kolom(&r1, "gross", header) == "5000", "1001 gross=5000", &kolom(&r1, "gross", header));
-    pf.cek(kolom(&r3, "gross", header) == "1600", "1003 gross=1600", &kolom(&r3, "gross", header));
+    // gross = acost * stock06 (acost kosong -> 0) — TERFORMAT ribuan (v3.21)
+    pf.cek(kolom(&r1, "gross", header) == "5.000", "1001 gross=5.000", &kolom(&r1, "gross", header));
+    pf.cek(kolom(&r3, "gross", header) == "1.600", "1003 gross=1.600", &kolom(&r3, "gross", header));
     pf.cek(kolom(&r4, "gross", header) == "0", "1004 gross=0 (acost kosong)", &kolom(&r4, "gross", header));
 
     // kriteria
@@ -600,7 +601,7 @@ fn uji_itb_nan_stock() {
     pf.cek(kolom(&r3, "stock06", h) == "5", "AAA3 stock06=5 (H-1)", &kolom(&r3, "stock06", h));
     pf.cek(kolom(&r3, "stock04", h) == "5", "AAA3 stock04=5 (H-3, terisi)", &kolom(&r3, "stock04", h));
     pf.cek(kolom(&r3, "kriteria", h) == "Stuck 3 Hari", "AAA3 kriteria Stuck 3 Hari (run=6)", &kolom(&r3, "kriteria", h));
-    pf.cek(kolom(&r3, "depo", h) == "N", "AAA3 depo=N (tdk di ketplu)", &kolom(&r3, "depo", h));
+    pf.cek(kolom(&r3, "depo", h) == "DRY", "AAA3 depo=DRY (tdk di ketplu, v3.21)", &kolom(&r3, "depo", h));
 
     let r4 = baris_prdcd(main_csv, "AAA4").unwrap();
     pf.cek(kolom(&r4, "stock06", h) == "5", "AAA4 stock06=5 (terisi)", &kolom(&r4, "stock06", h));
@@ -774,7 +775,7 @@ fn uji_itb_masterdc_dbf() {
     pf.cek(kolom(r, "frac", h) == "2", "frac dari DBF (N)", &kolom(r, "frac", h));
     pf.cek(kolom(r, "jtd", h) == "6", "jtd dari DBF (N)", &kolom(r, "jtd", h));
     pf.cek(kolom(r, "ptag", h) == "P9", "ptag dari DBF", &kolom(r, "ptag", h));
-    pf.cek(kolom(r, "gross", h) == "12500", "gross = 2500*5", &kolom(r, "gross", h));
+    pf.cek(kolom(r, "gross", h) == "12.500", "gross = 2500*5, terformat ribuan (v3.21)", &kolom(r, "gross", h));
     pf.cek(kolom(r, "kriteria", h) == "Stuck 28 Hari", "kriteria Stuck 28", &kolom(r, "kriteria", h));
     pf.cek(kolom(r, "depo", h) == "DEPO-2001", "depo DEPO-2001 (nilai KET ketplu)", &kolom(r, "depo", h));
 
@@ -955,12 +956,13 @@ fn uji_itb_depo_normalisasi_ketplu() {
     let rc = baris_prdcd(main_csv, "AB01").unwrap();
     let rd = baris_prdcd(main_csv, "AB02").unwrap();
     pf.cek(kolom(&ra, "depo", h) == "DEPO-001234", "A: 001234 depo=DEPO-001234 (nilai KET, ketplu raw 001234 — persis program Python)", &kolom(&ra, "depo", h));
-    pf.cek(kolom(&rb, "depo", h) == "N", "A: 005678 depo=N (tidak di ketplu)", &kolom(&rb, "depo", h));
+    pf.cek(kolom(&rb, "depo", h) == "DRY", "A: 005678 depo=DRY (tidak di ketplu, v3.21)", &kolom(&rb, "depo", h));
     pf.cek(kolom(&rc, "depo", h) == "DEPO-AB01", "A: AB01 depo=DEPO-AB01 (ketplu AB01)", &kolom(&rc, "depo", h));
-    pf.cek(kolom(&rd, "depo", h) == "N", "A: AB02 depo=N", &kolom(&rd, "depo", h));
+    pf.cek(kolom(&rd, "depo", h) == "DRY", "A: AB02 depo=DRY", &kolom(&rd, "depo", h));
 
     // --- B: ketplu BENTUK NORMAL (penyimpanan permanen aplikasi: nol depan
-    // dibuang + huruf kecil) — skenario yang dulu menghasilkan depo semua "N".
+    // dibuang + huruf kecil) — skenario yang dulu menghasilkan depo semua "N"
+    // (sebelum v3.21; kini PLU tak-terdaftar berlabel DRY).
     let ketplu_norm = tulis_ketplu(&["1234", "ab01"]);
     let (code2, j2) = proses(&srv, &trnh1, &trnh2, &mdc, &ketplu_norm);
     pf.cek(code2 == 200, "B: status 200", &format!("status = {}", code2));
@@ -973,9 +975,9 @@ fn uji_itb_depo_normalisasi_ketplu() {
     let nc = baris_prdcd(main2, "AB01").unwrap();
     let nd = baris_prdcd(main2, "AB02").unwrap();
     pf.cek(kolom(&na, "depo", h2) == "DEPO-1234", "B: 001234 depo=DEPO-1234 (nilai KET, ketplu \"1234\" tanpa nol depan — v2.5 fix)", &kolom(&na, "depo", h2));
-    pf.cek(kolom(&nb, "depo", h2) == "N", "B: 005678 depo=N", &kolom(&nb, "depo", h2));
+    pf.cek(kolom(&nb, "depo", h2) == "DRY", "B: 005678 depo=DRY", &kolom(&nb, "depo", h2));
     pf.cek(kolom(&nc, "depo", h2) == "DEPO-ab01", "B: AB01 depo=DEPO-ab01 (nilai KET, ketplu \"ab01\" huruf kecil — v2.5 fix)", &kolom(&nc, "depo", h2));
-    pf.cek(kolom(&nd, "depo", h2) == "N", "B: AB02 depo=N", &kolom(&nd, "depo", h2));
+    pf.cek(kolom(&nd, "depo", h2) == "DRY", "B: AB02 depo=DRY", &kolom(&nd, "depo", h2));
 
     // --- C: history juga memakai pencocokan normal (baris 001234).
     let hist2 = res2["historyCsv"].as_str().unwrap_or("");
@@ -1020,8 +1022,8 @@ fn uji_itb_depo_ket_nilai_v26() {
         McVals { prdcd: "AB10", desc2: "PRODUK AB10", lt: "A05", acost: "500", ptag: "P5", frac: "1", jtd: "5" },
     ]);
     // D1 -> nilai KET terisi; D2 -> ket KOSONG (-> "Y"); D3 tidak di
-    // ketplu (-> "N"); 0009 vs "9" (nol depan — normalisasi dgn nilai);
-    // AB10 vs "ab10" (huruf besar-kecil — normalisasi dgn nilai).
+    // ketplu (-> "DRY" v3.21); 0009 vs "9" (nol depan — normalisasi dgn
+    // nilai); AB10 vs "ab10" (huruf besar-kecil — normalisasi dgn nilai).
     let ketplu = tulis_ketplu_val(&[
         ("D1", "GUDANG JAKARTA"),
         ("D2", ""),
@@ -1045,7 +1047,7 @@ fn uji_itb_depo_ket_nilai_v26() {
     let ra = baris_prdcd(main_csv, "AB10").unwrap();
     pf.cek(kolom(&r1, "depo", h) == "GUDANG JAKARTA", "D1 depo=GUDANG JAKARTA (nilai KET — v2.6)", &kolom(&r1, "depo", h));
     pf.cek(kolom(&r2, "depo", h) == "Y", "D2 depo=Y (di ketplu, ket kosong -> penanda keanggotaan)", &kolom(&r2, "depo", h));
-    pf.cek(kolom(&r3, "depo", h) == "N", "D3 depo=N (tidak di ketplu)", &kolom(&r3, "depo", h));
+    pf.cek(kolom(&r3, "depo", h) == "DRY", "D3 depo=DRY (tidak di ketplu, v3.21)", &kolom(&r3, "depo", h));
     pf.cek(kolom(&r9, "depo", h) == "DEPO SEMARANG", "0009 depo=DEPO SEMARANG (nol depan diabaikan, nilai KET)", &kolom(&r9, "depo", h));
     pf.cek(kolom(&ra, "depo", h) == "DEPO BANDUNG", "AB10 depo=DEPO BANDUNG (huruf besar-kecil diabaikan, nilai KET)", &kolom(&ra, "depo", h));
     pf.cek(
@@ -1068,7 +1070,7 @@ fn uji_itb_depo_ket_nilai_v26() {
     let ha = baris_prdcd(hist_csv, "AB10").unwrap();
     pf.cek(kolom(&h1, "depo", hh) == "GUDANG JAKARTA", "history D1 depo=GUDANG JAKARTA", &kolom(&h1, "depo", hh));
     pf.cek(kolom(&h2, "depo", hh) == "Y", "history D2 depo=Y", &kolom(&h2, "depo", hh));
-    pf.cek(kolom(&h3, "depo", hh) == "N", "history D3 depo=N", &kolom(&h3, "depo", hh));
+    pf.cek(kolom(&h3, "depo", hh) == "DRY", "history D3 depo=DRY", &kolom(&h3, "depo", hh));
     pf.cek(kolom(&h9, "depo", hh) == "DEPO SEMARANG", "history 0009 depo=DEPO SEMARANG", &kolom(&h9, "depo", hh));
     pf.cek(kolom(&ha, "depo", hh) == "DEPO BANDUNG", "history AB10 depo=DEPO BANDUNG", &kolom(&ha, "depo", hh));
 
@@ -1083,4 +1085,76 @@ fn uji_itb_depo_ket_nilai_v26() {
     );
 
     assert!(pf.ringkas(), "itb flow: depo ket nilai v2.6");
+}
+
+// ================= skenario v3.21: lt 0 tidak tampil + gross terformat + depo DRY =================
+
+/// v3.21 (permintaan pemilik: "untuk lt 0 jangan ditampilkan dilaporan
+/// item tidak bergerak"): PLU dengan lt ANGKA 0 (masterdc — "0" maupun
+/// "0.0") dikeluarkan dari laporan UTAMA; lt angka lain (5), lt teks
+/// (fallback trnh), dan lt kosong tetap tampil; history tetap memuat
+/// SEMUA PLU. Sekaligus memeriksa gross TERFORMAT pemisah ribuan dan
+/// depo DRY saat ketplu kosong ("keterangan n ... ganti dengan dry").
+#[test]
+fn uji_itb_lt0_dry() {
+    let mut pf = PassFail::new();
+    let srv = Server::spawn("itb-lt0", &[]);
+
+    println!("== ITB v3.21: lt 0 tidak tampil di laporan utama; gross terformat; depo DRY ==");
+    let stok = |_prdcd: &str| -> [Option<i64>; 31] { [Some(5i64); 31] };
+    let prdcd_lt: Vec<(String, String)> = [("LT0A", "LTA"), ("LT0B", "LTB"), ("LT0C", "LTC"), ("LT0D", "LTD")]
+        .iter()
+        .map(|(p, l)| (p.to_string(), l.to_string()))
+        .collect();
+    let trnh1 = tulis_trnh(&prdcd_lt, &stok, (1, 6), "20261107");
+    let trnh2 = tulis_trnh(&prdcd_lt, &stok, (7, 31), "20261107");
+    let mdc = tulis_mdc(&[
+        McVals { prdcd: "LT0A", desc2: "PRODUK LT NOL", lt: "0", acost: "1000", ptag: "P1", frac: "1", jtd: "5" },
+        McVals { prdcd: "LT0B", desc2: "PRODUK LIMA", lt: "5", acost: "1000", ptag: "P2", frac: "1", jtd: "5" },
+        McVals { prdcd: "LT0C", desc2: "PRODUK TEKS", lt: "", acost: "1000", ptag: "P3", frac: "1", jtd: "5" },
+        McVals { prdcd: "LT0D", desc2: "PRODUK NOL DESIMAL", lt: "0.0", acost: "1000", ptag: "P4", frac: "1", jtd: "5" },
+    ]);
+    let ketplu = tulis_ketplu(&[]); // kosong — semua depo DRY
+
+    let (code, j) = proses(&srv, &trnh1, &trnh2, &mdc, &ketplu);
+    pf.cek(code == 200, "lt0 status 200", &format!("status = {}", code));
+    let res = &j["result"];
+    let main_csv = res["mainCsv"].as_str().unwrap_or("");
+    let b = baris_csv(main_csv);
+    let h = &b[0];
+    let out = prdcd_utama(main_csv);
+    pf.cek(out.len() == 2, "laporan utama 2 baris (LT0B + LT0C)", &format!("got {}: {:?}", out.len(), out));
+    pf.cek(!out.contains(&"LT0A".to_string()), "LT0A (lt=0) EXCLUDED dari laporan utama", &format!("{:?}", out));
+    pf.cek(!out.contains(&"LT0D".to_string()), "LT0D (lt=0.0) EXCLUDED", &format!("{:?}", out));
+    pf.cek(out.contains(&"LT0B".to_string()), "LT0B (lt=5) tetap tampil", &format!("{:?}", out));
+    pf.cek(out.contains(&"LT0C".to_string()), "LT0C (lt teks fallback) tetap tampil", &format!("{:?}", out));
+    pf.cek(
+        res["stats"]["excludedLt0"].as_u64() == Some(2),
+        "stats excludedLt0=2",
+        &res["stats"]["excludedLt0"].to_string(),
+    );
+    pf.cek(
+        j["log"].as_array().map(|a| a.iter().any(|l| l.as_str().unwrap_or("").contains("2 lt 0"))).unwrap_or(false),
+        "log menyebut '2 lt 0'",
+        "log tidak menyebut lt 0",
+    );
+    let rb = baris_prdcd(main_csv, "LT0B").unwrap();
+    let rc = baris_prdcd(main_csv, "LT0C").unwrap();
+    pf.cek(kolom(&rb, "lt", h) == "5", "LT0B lt=5 (masterdc)", &kolom(&rb, "lt", h));
+    pf.cek(kolom(&rc, "lt", h) == "LTC", "LT0C lt=LTC (fallback trnh1)", &kolom(&rc, "lt", h));
+    pf.cek(kolom(&rb, "gross", h) == "5.000", "LT0B gross=5.000 (terformat ribuan)", &kolom(&rb, "gross", h));
+    pf.cek(kolom(&rb, "depo", h) == "DRY", "LT0B depo=DRY (ketplu kosong, v3.21)", &kolom(&rb, "depo", h));
+
+    // history tetap SEMUA PLU (tanpa filter lt 0)
+    let hist_csv = res["historyCsv"].as_str().unwrap_or("");
+    let h_out = prdcd_utama(hist_csv);
+    for p in ["LT0A", "LT0B", "LT0C", "LT0D"] {
+        pf.cek(h_out.contains(&p.to_string()), &format!("history memuat {}", p), &format!("{:?}", h_out));
+    }
+    let ha = baris_prdcd(hist_csv, "LT0A").unwrap();
+    let hh = &baris_csv(hist_csv)[0];
+    pf.cek(kolom(&ha, "lt", hh) == "0", "history LT0A lt=0 (tetap tercatat)", &kolom(&ha, "lt", hh));
+    pf.cek(kolom(&ha, "gross", hh) == "5.000", "history LT0A gross terformat juga", &kolom(&ha, "gross", hh));
+
+    assert!(pf.ringkas(), "itb flow: lt 0 + gross terformat + depo DRY (v3.21)");
 }

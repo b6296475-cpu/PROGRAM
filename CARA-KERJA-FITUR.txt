@@ -251,6 +251,12 @@ ini - harus sama dengan tanggal file MSTXHG (ala IF XTG#DATE()
 QUIT pada program asli). Hasil: LINEVIRTUAL.csv dan
 RESUME_VIR.csv, tersimpan ke FOLDER DATA\laporan\ (LINEVIRTUAL
 juga ke FOLDER DATA\cetak\).
+v3.21 - URUT A-Z LOKASI: baris LINEVIRTUAL diurut otomatis
+A-Z per kolom LOKASI - berlaku sama untuk hasil laporan
+maupun salinan cetak (permintaan: "semua fitur yang ada
+kolom tablok maupun lokasi tolong dibuat otomatis sort
+a-z pada hasil laporan maupun cetak"). RESUME_VIR (ringkasan
+per-LT) tidak berkolom LOKASI - tidak diurut.
 
 v3.6 (PERFORMA): semua file masukan (MSTXHG, LPP, DISP,
 MASTERDC, STOR, VIRTUAL) dibaca STREAMING satu baris satu
@@ -277,6 +283,11 @@ FOKUS_TDKFIFO.csv. Laporan cetak EXPDISPLAY.csv &
 EXPSTORAGE.csv otomatis JUGA disalin ke folder sendiri
 FOLDER DATA\cetak\ (v2.3). Ada panel BANDING DENGAN HASIL FOXPRO
 (pilih HASIL\*.DBF) dan preview laporan.
+v3.21 - URUT A-Z LOKASI: semua laporan berkolom LOKASI
+(EXPSTORAGE, EXPDISPLAY, RM, FIFO, FOKUS_TDKFIFO) diurut
+otomatis A-Z per LOKASI - hasil laporan maupun salinan
+cetak sama urutannya. Ringkasan per-ZONA (REXPDATE,
+RDISEXPDATE, EXPRM) tidak berkolom LOKASI - tidak diurut.
 
 v3.6 (PERFORMA): hasil laporan diserialisasi LANGSUNG ke
 JSON (baris disimpan sebagai teks final, bukan pohon data
@@ -312,10 +323,11 @@ Input:
   menawarkan simpan permanen ke data\ketplu.csv; fallback bila
   belum diupload: penyimpanan permanen LINE00). Kolom depo berisi
   NILAI KET dari file (bukan lagi hanya Y/N); PLU tidak ada di
-  ketplu -> N; ket kosong -> Y. Pencocokan tetap lewat normalisasi
-  PLU (v2.5: nol di depan dan huruf besar/kecil diabaikan, jadi
-  hasilnya sama dengan program Python yang membaca ketplu.csv
-  mentah).
+  ketplu -> DRY (v3.21 - permintaan pemilik: "keterangan n ...
+  ganti dengan dry"; sebelumnya N); ket kosong -> Y. Pencocokan
+  tetap lewat normalisasi PLU (v2.5: nol di depan dan huruf
+  besar/kecil diabaikan, jadi hasilnya sama dengan program Python
+  yang membaca ketplu.csv mentah).
 
 Cara kerja: stok dibaca mundur dari H-1 (kolom STOCK06 di
 TRNH1). Bila stok SAMA berhari-hari, PLU diklasifikasi
@@ -323,6 +335,14 @@ Stuck 28 / 14 / 7 / 3 Hari; stok H-1 = 0 atau berubah dalam
 kurang dari 3 hari tidak masuk laporan. Laporan utama hanya
 memuat PLU stuck dengan ptag bukan R; gross = acost x
 stock06. History memuat SEMUA PLU lengkap stok 31 hari.
+v3.21 (permintaan pemilik): (1) kolom gross di CSV utama &
+history ditulis TERFORMAT pemisah ribuan (5000 -> 5.000;
+desimal 1.234.567,5) - sama dengan tampilan preview;
+(2) baris dengan lt 0 (angka nol di kolom LT masterdc/TRNH)
+TIDAK dimuat di laporan utama - "untuk lt 0 jangan
+ditampilkan dilaporan"; jumlahnya tercantum di ringkasan
+("N lt 0"); history tetap memuat semua PLU; (3) keterangan
+depo untuk PLU yang tidak ada di ketplu = DRY (dulu N).
 Tanggal proses dibaca dari kolom TGLUPD (H-1 = TGLUPD-1 ->
 stock06, H-3 = TGLUPD-3 -> stock04); bila kolom itu tidak
 ada, mapping kolom tetap berjalan.

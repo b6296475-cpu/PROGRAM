@@ -784,10 +784,18 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
             }
         }
         stats.insert("virtualLok".into(), json!(v_set.len()));
-        let vrtl: Vec<&So2Row> = so2
+        let mut vrtl: Vec<&So2Row> = so2
             .iter()
             .filter(|r| v_set.contains(&r.lokasi) && r.lpp > 0.0)
             .collect();
+        // v3.21 (permintaan pemilik: "semua fitur yang ada kolom tablok
+        // maupun lokasi tolong dibuat otomatis sort a-z pada hasil
+        // laporan maupun cetak"): LINEVIRTUAL diurut A-Z per kolom
+        // LOKASI (urut_az stabil — lokasi sama mempertahankan urutan
+        // asal). RESUME_VIR ringkasan per-LT, tidak berkolom LOKASI —
+        // tidak diurut. Laporan ini juga tersalin ke folder cetak\ —
+        // urutan berlaku sama untuk cetak.
+        vrtl.sort_by(|a, b| crate::jsutil::urut_az(&a.lokasi, &b.lokasi));
         reports.push((
             "LINEVIRTUAL".into(),
             KksoReport {

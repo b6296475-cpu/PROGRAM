@@ -554,9 +554,18 @@ fn exp_run_inner(inp: &ExpInput, log: &mut Vec<String>, notes: &mut Vec<String>)
     let is_disp = |r: &StRow| starts(&r.tipe, "DISPLAY");
     let disp_food = |r: &StRow| is_disp(r) && r.cat_cod.starts_with('1');
     let table = |cols: &[&str], list: &[&StRow]| -> ExpReport {
+        // v3.21 (permintaan pemilik: "semua fitur yang ada kolom tablok
+        // maupun lokasi tolong dibuat otomatis sort a-z pada hasil
+        // laporan maupun cetak"): semua laporan berkolom LOKASI
+        // (EXPSTORAGE, EXPDISPLAY, RM, FIFO, FOKUS_TDKFIFO) diurut A-Z
+        // per LOKASI (urut_az stabil). Berlaku juga untuk salinan folder
+        // cetak\ (EXPDISPLAY + EXPSTORAGE). Laporan ringkasan per-ZONA
+        // (REXPDATE dkk.) tidak berkolom LOKASI — tidak diurut.
+        let mut urut: Vec<&StRow> = list.to_vec();
+        urut.sort_by(|a, b| crate::jsutil::urut_az(&a.lokasi, &b.lokasi));
         ExpReport {
             header: cols.iter().map(|s| s.to_string()).collect(),
-            rows: list.iter().map(|r| cols.iter().map(|c| r.cell(c)).collect()).collect(),
+            rows: urut.iter().map(|r| cols.iter().map(|c| r.cell(c)).collect()).collect(),
             count: list.len(),
         }
     };

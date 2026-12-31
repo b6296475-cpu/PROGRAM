@@ -292,7 +292,7 @@ modul tercatat via proses dpddup NYATA 2x; ekspor 403 tanpa sesi /
 penanda saringan muncul, teks baris tetap terbaca) + unit
 src/api/diagnostik.rs (3 uji: saring heks/token, saring field JSON,
 parser baris log).
-Semua 35 suite (234 uji) wajib hijau sebelum rilis tiap batch.
+Semua 35 suite (238 uji) wajib hijau sebelum rilis tiap batch.
 Uji audit input-jahat permanen: tests/audit_flow.rs (v3.17.1 — 25
 probe: JSON rusak/null/array, tipe salah, NUL byte di path, nama file
 300 karakter, username 5000 karakter, body 100KB di endpoint ringan,
@@ -434,6 +434,25 @@ Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
 (baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.21 — LAPORAN ITB + URUT A-Z LOKASI (permintaan pemilik): (1)
+  kolom GROSS CSV ITEM TIDAK BERGERAK (utama + history) TERFORMAT
+  pemisah ribuan id-ID (fmt_num_id: 5000 -> "5.000"; desimal
+  "1.234.567,5" dikutip csv_field) — sama dengan preview; fmtUang
+  frontend mengenali angka terformat (Number("5.000") = 5 dijaga);
+  (2) baris lt 0 ("0"/"0.0") TIDAK dimuat di laporan utama
+  ("untuk lt 0 jangan ditampilkan dilaporan") — stats excludedLt0 +
+  ringkasan frontend; history tetap SEMUA PLU; (3) keterangan depo
+  PLU tak-terdaftar ketplu: "N" -> "DRY" (semua fitur yang
+  memakainya); (4) kolom LOKASI diurut A-Z otomatis pada hasil
+  laporan maupun cetak ("semua fitur yang ada kolom tablok maupun
+  lokasi"): KKSO LINEVIRTUAL + EXPDATE (EXPSTORAGE, EXPDISPLAY, RM,
+  FIFO, FOKUS_TDKFIFO) lewat urut_az (jsutil; stabil). Golden
+  KKSO/EXPDATE ditulis ulang: skenario baru "urut-lokasi-v321"
+  dengan data sengaja tak terurut membekukan urutan terurut sebagai
+  regresi permanen; golden-dpddup penataan kunci alfabetis saja
+  (kanonik identik — terbukti programatik). Uji: +test_fmt_num_id,
+  +test_urut_az (jsutil), +uji_itb_lt0_dry (itb_flow), +uji statis
+  frontend; 8 asersi depo N -> DRY + 4 gross -> terformat diperbarui.
 - v3.20 — DETEKSI TRNH BULANAN (permintaan pemilik: "buat fitur
   khusus untuk TRNH bulanan — dekat akhir bulan bila sudah upload
   tidak usah diberi notif; saat notif muncul dan sudah update jangan

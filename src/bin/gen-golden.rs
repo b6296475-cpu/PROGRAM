@@ -185,6 +185,17 @@ const K_MDC_CSV: &str = "PRDCD,CAT_COD,ACOST,LCOST,FRAC,LT\n\
 00000009,60102,700,700,2,A\n";
 const K_VIRTUAL: &str = "LOKASI\n11.2.1.1.01\nTABLOK\n11.3.1.1.01\n";
 const K_STOR: &str = "PRDCD,QTY\n00000001,10\n00000002,5\n";
+/* v3.21: DISP + VIRTUAL lokasi SENGAJA TIDAK TERURUT (31 -> 22 -> 11 ->
+B9) — golden membekukan urutan hasil LINEVIRTUAL yang harusnya A-Z
+(11 -> 22 -> 31 -> B9). Regresi permanen fitur "sort a-z kolom LOKASI".
+Keempat PLU: lpp > 0 di K_LPP dan 2 digit awal lokasi bukan 00/99/blank
+sehingga lolos filter SO2. */
+const K_DISP_URUT: &str = "LINE,RAK,SHELF,CELL,SUBCELL,PLU,QTY\n\
+31,1,1,1,01,00000001,4\n\
+22,1,1,1,01,20038946,1\n\
+11,1,1,1,01,00000005,1\n\
+B9,1,1,1,01,00000007,3\n";
+const K_VIRTUAL_URUT: &str = "LOKASI\n31.1.1.1.01\n22.1.1.1.01\n11.1.1.1.01\nB9.1.1.1.01\n";
 
 fn k_mstx(name: &str, text: &str) -> Value {
     json!({ "name": name, "text": text, "lastModified": null })
@@ -262,6 +273,12 @@ fn kkso_scenarios() -> Vec<(&'static str, Value)> {
     v.push(("error-kolom-lpp", inp));
     // 6. error: tanggal tidak valid
     v.push(("error-tanggal", k_base("13/13/2025")));
+    // 7. v3.21: URUT A-Z LOKASI — data lokasi sengaja tak terurut; hasil
+    // LINEVIRTUAL harus terurut A-Z per kolom LOKASI (bekukan di golden).
+    let mut inp = k_base(K_TGL);
+    inp["disp"] = json!(K_DISP_URUT);
+    inp["virtual"] = json!(K_VIRTUAL_URUT);
+    v.push(("urut-lokasi-v321", inp));
     v
 }
 
@@ -364,6 +381,22 @@ A1,1,1,1,1,00000005,Gula Pasir 1kg,x,y,1,a,b,01/06/2026\n\
 B1,1,1,1,1,00000009,Susu Putih 1L,x,y,2,a,b,01/08/2026\n";
 const E_RM: &str = "PRDCD\n00000001\n00000002\n";
 const E_FOK: &str = "PRDCD\n20038946\n";
+/* v3.21: STO/DISP lokasi SENGAJA TIDAK TERURUT (13 -> 12 -> 11, dan B1 ->
+A1 -> 11.2 -> 11.1) — golden membekukan urutan hasil laporan berkolom
+LOKASI (EXPSTORAGE, EXPDISPLAY, RM, FIFO, FOKUS_TDKFIFO) yang harusnya
+A-Z. Regresi permanen fitur "sort a-z kolom LOKASI". Isi baris sama
+persis dengan E_STO/E_DISP — hanya urutannya yang diacak. */
+const E_STO_ACAK: &str = "LINE,RAK,SHELF,CELL,SUBCELL,PRDCD,NAMA,C1,C2,QTY,C3,C4,C5,C6,EXP_DATE\n\
+13,1,1,1,1,00000009,Susu Putih 1L,x,y,3,a,b,c,d,30/01/2027\n\
+12,1,1,1,1,20038946,Kopi Kapal Aji 65g,x,y,6,a,b,c,d,15/01/2026\n\
+11,1,1,1,2,00000002,Chitato Sapi 70g,x,y,2,a,b,c,d,05/11/2025\n\
+11,1,1,1,1,00000001,Indomie Goreng 250g,x,y,4,a,b,c,d,20/12/2026\n";
+const E_DISP_ACAK: &str = "LINE,RAK,SHELF,CELL,SUBCELL,PRDCD,NAMA,C1,C2,QTY,C3,C4,EXP_DATE\n\
+B1,1,1,1,1,00000009,Susu Putih 1L,x,y,2,a,b,01/08/2026\n\
+A1,1,1,1,1,00000005,Gula Pasir 1kg,x,y,1,a,b,01/06/2026\n\
+11,1,1,1,2,00000002,Chitato Sapi 70g,x,y,5,a,b,10/04/2026\n\
+11,1,1,1,1,00000001,Indomie Goreng 250g,x,y,4,a,b,20/12/2027\n\
+11,2,1,1,1,20038946,Kopi Kapal Aji 65g,x,y,2,a,b,01/02/2027\n";
 
 fn e_mdc() -> Vec<(&'static str, &'static str, i64, &'static str)> {
     vec![
@@ -459,6 +492,12 @@ fn exp_scenarios() -> Vec<(&'static str, Value)> {
     let mut inp = e_base(E_TGL);
     inp["tanggal"] = json!("2025/11/20");
     v.push(("error-format-tanggal", inp));
+    // 6. v3.21: URUT A-Z LOKASI — STO/DISP sengaja tak terurut; semua
+    // laporan berkolom LOKASI harus terurut A-Z (bekukan di golden).
+    let mut inp = e_base(E_TGL);
+    inp["storage"] = json!(E_STO_ACAK);
+    inp["disp"] = json!(E_DISP_ACAK);
+    v.push(("urut-lokasi-v321", inp));
     v
 }
 

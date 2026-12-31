@@ -11,14 +11,19 @@
 //   - ketplu.csv (struktur plu,ket — v2.6): kolom depo berisi NILAI KET
 //     dari ketplu (bukan lagi hanya "Y"/"N" — koreksi pemilik: "program
 //     aslinya ada [nilainya] di kolom depo"); PLU tidak ada di ketplu ->
-//     "N"; ket kosong -> "Y" (penanda keanggotaan).
+//     "DRY" (v3.21 — permintaan pemilik: "keterangan n ... ganti dengan
+//     dry"; dulu "N"); ket kosong -> "Y" (penanda keanggotaan).
 //   - TGLUPD (kolom trnh1, format YYYYMMDD / YYYY-MM-DD / DD/MM/YYYY) ->
 //     tanggal proses; H-1 = tgl-1, H-3 = tgl-3 (dinamis, mapping kolom tetap).
 //
 // Keluaran (kolom persis sesuai koreksi user — tanpa stock01-31, tanpa type):
 //   - UTAMA 12 kolom: prdcd,desc,frac,acost,ptag,stock06,stock04,gross,
 //     kriteria,jtd,lt,depo — hanya baris kriteria non-kosong DAN ptag != R
-//     (case-insensitive). gross = acost * stock06 (acost kosong -> 0).
+//     (case-insensitive) DAN lt bukan 0 (v3.21 — permintaan pemilik: "untuk
+//     lt 0 jangan ditampilkan dilaporan"; history tetap memuat semua PLU).
+//     gross = acost * stock06 (acost kosong -> 0), ditulis TERFORMAT
+//     pemisah ribuan (v3.21: "gross nya tidak dirapikan atau diberi koma" —
+//     fmt_num_id: 5000 -> "5.000").
 //   - HISTORY 41 kolom: prdcd,desc,frac,acost,ptag,stock01..stock31,gross,
 //     kriteria,jtd,lt,depo — SEMUA PLU (tanpa filter).
 //
@@ -44,13 +49,14 @@
 // v2.6 (koreksi pemilik "hanya tertulis y dan n di kolom depo sedangkan
 // program aslinya ada [nilainya]"): ketplu dibaca sebagai PETA plu->ket
 // (struktur plu,ket) dan kolom depo kini berisi NILAI KET dari ketplu —
-// persis keluaran program aslinya. PLU tidak ada di ketplu -> "N"; ket
-// kosong -> "Y" (penanda keanggotaan). Upload ketplu kini bisa LANGSUNG
+// persis keluaran program aslinya. PLU tidak ada di ketplu -> "DRY"
+// (v3.21 — dulu "N"); ket kosong -> "Y" (penanda keanggotaan). Upload
+// ketplu kini bisa LANGSUNG
 // dari fitur ITB (frontend v2.6) ataupun lewat penyimpanan permanen
 // LINE00 (data\ketplu.csv / api.ketpluText) — keduanya struktur plu,ket.
 
 use crate::convert::{csv_join, csv_line, read_csv_stream};
-use crate::jsutil::{civil_from_days, days_from_civil, js_num_string, parse_dbf, DbfTable};
+use crate::jsutil::{civil_from_days, days_from_civil, fmt_num_id, js_num_string, parse_dbf, DbfTable};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
@@ -674,7 +680,8 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
     // KET), bukan lagi sekadar himpunan keanggotaan. Kolom depo keluaran
     // berisi NILAI KET (koreksi pemilik: "program aslinya ada [nilainya]
     // di kolom depo, bukan hanya y dan n"); ket KOSONG -> "Y" (penanda
-    // keanggotaan, perilaku lama); PLU tidak ada di ketplu -> "N".
+    // keanggotaan, perilaku lama); PLU tidak ada di ketplu -> "DRY"
+    // (v3.21 — permintaan pemilik: "keterangan n ... ganti dengan dry").
     // Sumber teks ketplu: upload langsung di fitur ITB (frontend v2.6)
     // atau penyimpanan permanen LINE00 — keduanya struktur plu,ket.
     let mut ketplu_map: HashMap<String, String> = HashMap::new();
@@ -717,7 +724,7 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
         }
     }
     log.push(format!(
-        "   ketplu: {} PLU (struktur plu,ket — v2.6: kolom depo berisi nilai KET; PLU tidak ada di ketplu -> N)",
+        "   ketplu: {} PLU (struktur plu,ket — v2.6: kolom depo berisi nilai KET; PLU tidak ada di ketplu -> DRY)",
         ketplu_map.len()
     ));
 
@@ -779,7 +786,9 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
         let depo = match ketplu_map.get(&norm_plu(prdcd)) {
             Some(ket) if !ket.is_empty() => ket.clone(),
             Some(_) => "Y".to_string(), // di ketplu tapi ket kosong -> penanda keanggotaan
-            None => "N".to_string(),
+            // v3.21: PLU tidak ada di ketplu -> "DRY" (dulu "N") —
+            // permintaan pemilik: "keterangan n ... ganti dengan dry".
+            None => "DRY".to_string(),
         };
         hist.push(OutRow {
             prdcd: prdcd.clone(),
@@ -796,7 +805,8 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
         });
     }
 
-    log.push("[Step 4/6] Filter: hanya kriteria non-kosong dan ptag bukan R...".into());
+    log.push("[Step 4/6] Filter: hanya kriteria non-kosong, ptag bukan R, lt bukan 0...".into());
+    let mut n_lt0 = 0usize;
     let main: Vec<&OutRow> = hist
         .iter()
         .filter(|r| {
@@ -808,14 +818,30 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
                 n_ptag_r += 1;
                 return false;
             }
+            // v3.21 (permintaan pemilik: "untuk lt 0 jangan ditampilkan
+            // dilaporan item tidak bergerak"): lt ANGKA 0 dikeluarkan dari
+            // laporan utama (barang yang lt-nya 0 bukan barang stagnan);
+            // lt teks (mis. "A01") / kosong tidak tersentuh. History tetap
+            // memuat SEMUA PLU tanpa filter.
+            if r
+                .lt
+                .trim()
+                .parse::<f64>()
+                .map(|v| v == 0.0)
+                .unwrap_or(false)
+            {
+                n_lt0 += 1;
+                return false;
+            }
             true
         })
         .collect();
     log.push(format!(
-        "   {} PLU masuk laporan utama; dikeluarkan: {} kriteria kosong (stok 0 / run < 3), {} ptag R.",
+        "   {} PLU masuk laporan utama; dikeluarkan: {} kriteria kosong (stok 0 / run < 3), {} ptag R, {} lt 0.",
         main.len(),
         n_blank,
-        n_ptag_r
+        n_ptag_r,
+        n_lt0
     ));
 
     log.push("[Step 5/6] Hitung ringkasan kriteria...".into());
@@ -847,7 +873,10 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
             r.ptag.clone(),
             js_num_string(r.stocks[6]),
             js_num_string(r.stocks[4]),
-            js_num_string(r.gross),
+            // v3.21: gross TERFORMAT pemisah ribuan (fmt_num_id — 5000 ->
+            // "5.000"; desimal -> "1.234.567,5", dikutip otomatis oleh
+            // csv_field karena memuat koma). Kolom lain tetap mentah.
+            fmt_num_id(r.gross),
             r.kriteria.clone(),
             r.jtd.clone(),
             r.lt.clone(),
@@ -889,7 +918,7 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
         for i in 1..=31 {
             f.push(js_num_string(r.stocks[i]));
         }
-        f.push(js_num_string(r.gross));
+        f.push(fmt_num_id(r.gross)); // v3.21: terformat, sama dengan laporan utama
         f.push(r.kriteria.clone());
         f.push(r.jtd.clone());
         f.push(r.lt.clone());
@@ -911,6 +940,7 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
     stats.insert("pluStuck".into(), json!(main.len()));
     stats.insert("excludedBlank".into(), json!(n_blank));
     stats.insert("excludedPtagR".into(), json!(n_ptag_r));
+    stats.insert("excludedLt0".into(), json!(n_lt0)); // v3.21
     stats.insert("trnh1Rows".into(), json!(rows1_b.len()));
     stats.insert("trnh2Rows".into(), json!(rows2_b.len()));
     stats.insert("masterdcRows".into(), json!(mdc.len()));
@@ -1084,7 +1114,7 @@ mod tests {
     fn uji_itb_run_depo_ket_nilai() {
         // v2.6: kolom depo berisi NILAI KET dari ketplu (struktur plu,ket),
         // bukan hanya Y/N. Ket terisi -> nilai; ket KOSONG -> "Y"; PLU tidak
-        // ada di ketplu -> "N".
+        // ada di ketplu -> "DRY" (v3.21 — dulu "N").
         let trnh = "PRDCD,LT,STOCK01,STOCK02,STOCK03,STOCK04,STOCK05,STOCK06,TGLUPD\r\n\
                     1001,LT01,5,5,5,5,5,5,20261107\r\n\
                     1002,LT02,5,5,5,5,5,5,20261107\r\n\
@@ -1117,11 +1147,11 @@ mod tests {
         // 3 PLU Stuck 3 Hari (stok 01-06 = 5; kolom STOCK07-31 tidak ada
         // di file -> 0 memutus run setelah 6 hari) -> semua masuk laporan.
         assert_eq!(depo_kolom(&out.main_csv, "1001"), "DEPO JAKARTA");
-        assert_eq!(depo_kolom(&out.main_csv, "1002"), "N");
+        assert_eq!(depo_kolom(&out.main_csv, "1002"), "DRY");
         assert_eq!(depo_kolom(&out.main_csv, "1003"), "Y");
         // history (semua PLU) memakai nilai depo yang sama
         assert_eq!(depo_kolom(&out.history_csv, "1001"), "DEPO JAKARTA");
-        assert_eq!(depo_kolom(&out.history_csv, "1002"), "N");
+        assert_eq!(depo_kolom(&out.history_csv, "1002"), "DRY");
         assert_eq!(depo_kolom(&out.history_csv, "1003"), "Y");
         assert_eq!(
             out.stats.get("ketpluRows").and_then(|v| v.as_u64()),

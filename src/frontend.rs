@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.20">
+<meta name="npb-version" content="v3.21">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3835,10 +3835,17 @@ const fmt=n=>Number(n||0).toLocaleString("id-ID",{maximumFractionDigits:2});
    terbaca. HANYA untuk TAMPILAN (preview di layar) — file CSV/JSON hasil
    tetap angka mentah agar tetap aman diproses ulang/dibaca mesin.
    Kolom uang: ACOST, GROSS (ITEM TIDAK BERGERAK) + RUPIAH (KKSO
-   LINEVIRTUAL). Sel kosong/teks tidak tersentuh. */
+   LINEVIRTUAL). Sel kosong/teks tidak tersentuh.
+   v3.21: kolom GROSS di CSV ITEM TIDAK BERGERAK kini SUDAH terformat
+   pemisah ribuan (5.000 / 1.234.567,5) — fmtUang mengenali angka yang
+   sudah berformat id-ID dan menampilkannya apa adanya (jangan
+   di-Number() ulang: Number("5.000") = 5). */
 const KOLOM_UANG={ACOST:1,GROSS:1,RUPIAH:1};
 const kolomUang=h=>!!KOLOM_UANG[String(h==null?"":h).trim().toUpperCase()];
-const fmtUang=v=>{const s=String(v==null?"":v).trim();if(!s)return s;const n=Number(s);return isFinite(n)?n.toLocaleString("id-ID",{maximumFractionDigits:2}):s;};
+const fmtUang=v=>{const s=String(v==null?"":v).trim();if(!s)return s;
+  /* v3.21: sudah format id-ID (ribuan "." / desimal ",") -> tampil apa adanya */
+  if(/^-?\d{1,3}(\.\d{3})+,\d{1,2}$/.test(s)||/^-?\d{1,3}(\.\d{3})+$/.test(s))return s;
+  const n=Number(s);return isFinite(n)?n.toLocaleString("id-ID",{maximumFractionDigits:2}):s;};
 let sharedSyncWarning="", folderWriteWarning="";
 function syncNote(){const w=[sharedSyncWarning,folderWriteWarning].filter(Boolean).join(" ");return w?" ⚠️ "+w:"";}
 function setStatus(id,msg,progress){$(id).textContent=msg;if(progress!==undefined){let p=id==="scheduleStatus"?"scheduleProgress":"pbroProgress";$(p).style.width=progress+"%";}}
@@ -10292,7 +10299,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   function ketRefresh() {
     if (KETPLU) setTxt("itbKetStat", "upload: " + KETPLU.count + " PLU (plu,ket) — depo = nilai KET");
     else if (ketCount()) setTxt("itbKetStat", ketCount() + " PLU permanen LINE00 — depo = nilai KET");
-    else setTxt("itbKetStat", "belum ada (depo semua N)");
+    else setTxt("itbKetStat", "belum ada (depo semua DRY — v3.21)");
   }
   ketRefresh();
   function ketPersist() {
@@ -10404,7 +10411,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       renderResults(lastOut);
       $("itbResults").classList.remove("hidden");
       var s = lastOut.stats, el = $("itbSummary"), ls = [];
-      ls.push("<b>ITEM TIDAK BERGERAK selesai dalam " + ((Date.now() - t0) / 1000).toFixed(1) + " detik.</b> " + s.pluTotal + " PLU di TRNH &rarr; " + s.pluStuck + " PLU masuk laporan utama (dikeluarkan: " + s.excludedBlank + " kriteria kosong, " + s.excludedPtagR + " ptag R). Laporan utama tersimpan ke FOLDER DATA\\ITEM TIDAK BERGERAK\\ dan \\laporan\\; history_stock ke FOLDER DATA\\output\\.");
+      ls.push("<b>ITEM TIDAK BERGERAK selesai dalam " + ((Date.now() - t0) / 1000).toFixed(1) + " detik.</b> " + s.pluTotal + " PLU di TRNH &rarr; " + s.pluStuck + " PLU masuk laporan utama (dikeluarkan: " + s.excludedBlank + " kriteria kosong, " + s.excludedPtagR + " ptag R, " + (s.excludedLt0 || 0) + " lt 0). Laporan utama tersimpan ke FOLDER DATA\\ITEM TIDAK BERGERAK\\ dan \\laporan\\; history_stock ke FOLDER DATA\\output\\.");
       if (typeof s.totalGross === "number") ls.push("Total GROSS laporan utama: <b>Rp " + fmt(s.totalGross) + "</b>.");
       if (lastOut.infoTgl) ls.push("Tanggal proses (TGLUPD) " + esc(lastOut.infoTgl.tglProses) + " &rarr; H-1 (stock06) = " + esc(lastOut.infoTgl.h1) + ", H-3 (stock04) = " + esc(lastOut.infoTgl.h3) + ".");
       el.style.display = "block"; el.innerHTML = ls.map(function (l) { return "<div>" + l + "</div>"; }).join("");
@@ -10502,7 +10509,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     renderResults(out);
     $("itbResults").classList.remove("hidden");
     var s = out.stats, ls = [];
-    ls.push("<b>ITEM TIDAK BERGERAK — hasil riwayat.</b> " + s.pluTotal + " PLU di TRNH &rarr; " + s.pluStuck + " PLU masuk laporan utama (dikeluarkan: " + s.excludedBlank + " kriteria kosong, " + s.excludedPtagR + " ptag R).");
+    ls.push("<b>ITEM TIDAK BERGERAK — hasil riwayat.</b> " + s.pluTotal + " PLU di TRNH &rarr; " + s.pluStuck + " PLU masuk laporan utama (dikeluarkan: " + s.excludedBlank + " kriteria kosong, " + s.excludedPtagR + " ptag R, " + (s.excludedLt0 || 0) + " lt 0).");
     if (typeof s.totalGross === "number") ls.push("Total GROSS laporan utama: <b>Rp " + fmt(s.totalGross) + "</b>.");
     if (out.infoTgl) ls.push("Tanggal proses (TGLUPD) " + esc(out.infoTgl.tglProses) + " &rarr; H-1 (stock06) = " + esc(out.infoTgl.h1) + ", H-3 (stock04) = " + esc(out.infoTgl.h3) + ".");
     var el = $("itbSummary"); el.style.display = "block"; el.innerHTML = ls.map(function (l) { return "<div>" + l + "</div>"; }).join("");
@@ -13482,6 +13489,30 @@ mod tests {
         assert!(
             INDEX_HTML.contains("s.key === \"trnh2\""),
             "penyegaran deteksi saat upload manual TRNH2 hilang"
+        );
+    }
+
+    #[test]
+    fn test_itb_laporan_v321() {
+        // v3.21 — permintaan pemilik: (1) gross CSV ITEM TIDAK BERGERAK
+        // terformat pemisah ribuan; (2) lt 0 tidak tampil di laporan;
+        // (3) keterangan depo "N" diganti "DRY"; (4) fmtUang mengenali
+        // angka yang sudah berformat id-ID (preview tidak merusaknya).
+        assert!(
+            INDEX_HTML.contains("depo semua DRY"),
+            "keterangan depo N belum diganti DRY di teks ketplu"
+        );
+        assert!(
+            INDEX_HTML.contains("s.excludedLt0 || 0"),
+            "ringkasan ITB tidak menyebut jumlah lt 0 yang dikeluarkan"
+        );
+        assert!(
+            INDEX_HTML.contains("Number(\"5.000\") = 5"),
+            "fmtUang belum punya pengaman angka terformat id-ID"
+        );
+        assert!(
+            INDEX_HTML.contains("\\.\\d{3})+,\\d{1,2}"),
+            "pola kenali-format id-ID di fmtUang hilang"
         );
     }
 }

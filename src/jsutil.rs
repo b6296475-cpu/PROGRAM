@@ -335,6 +335,58 @@ pub fn js_num_string(x: f64) -> String {
     format!("{}", x)
 }
 
+/// v3.21 (permintaan pemilik: "dihasil csv item tidak bergerak gross nya
+/// tidak dirapikan atau diberi koma"): format angka gaya Indonesia —
+/// pemisah ribuan "." dan desimal "," (maks 2 desimal, nol di belakang
+/// dibuang) — SAMA dengan fmt()/fmtUang() frontend
+/// (toLocaleString("id-ID", {maximumFractionDigits:2})): 5000 -> "5.000",
+/// 1234567.5 -> "1.234.567,5", 1234.05 -> "1.234,05", 0 -> "0".
+/// Dipakai kolom GROSS laporan ITEM TIDAK BERGERAK (utama + history).
+pub fn fmt_num_id(x: f64) -> String {
+    if !x.is_finite() {
+        return js_num_string(x); // NaN/Infinity — serahkan penangan lawas
+    }
+    if x == 0.0 {
+        return "0".into();
+    }
+    let neg = x < 0.0;
+    // bulatkan ke 2 desimal (maximumFractionDigits: 2)
+    let a = (x.abs() * 100.0).round() / 100.0;
+    let int = a.trunc() as i64;
+    let dec = ((a - a.trunc()) * 100.0).round() as i64; // 0..=99
+    // sisipkan "." tiap 3 digit dari kanan
+    let t = int.to_string();
+    let b = t.as_bytes();
+    let mut s = String::with_capacity(t.len() + t.len() / 3 + 4);
+    for (i, c) in b.iter().enumerate() {
+        if i > 0 && (b.len() - i) % 3 == 0 {
+            s.push('.');
+        }
+        s.push(*c as char);
+    }
+    if dec > 0 {
+        s.push(',');
+        s.push_str(&format!("{:02}", dec));
+        if dec % 10 == 0 {
+            s.pop(); // ,50 -> ,5 (maximumFractionDigits memangkas nol akhir)
+        }
+    }
+    if neg {
+        format!("-{}", s)
+    } else {
+        s
+    }
+}
+
+/// v3.21 (permintaan pemilik: "semua fitur yang ada kolom tablok maupun
+/// lokasi tolong dibuat otomatis sort a-z pada hasil laporan maupun
+/// cetak"): pembanding urut A-Z untuk kolom LOKASI — abaikan huruf
+/// besar/kecil dan spasi tepi. sort_by Rust STABIL: baris dengan lokasi
+/// sama mempertahankan urutan aslinya.
+pub fn urut_az(a: &str, b: &str) -> std::cmp::Ordering {
+    a.trim().to_uppercase().cmp(&b.trim().to_uppercase())
+}
+
 /// Ambil f64 dari Value JSON (angka atau teks).
 pub fn v_f64(v: &Value) -> f64 {
     match v {
@@ -1037,6 +1089,30 @@ pub fn canon_json(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_fmt_num_id() {
+        // v3.21: gross CSV ITEM TIDAK BERGERAK — pemisah ribuan "." +
+        // desimal "," (id-ID), persis fmt() frontend.
+        assert_eq!(fmt_num_id(0.0), "0");
+        assert_eq!(fmt_num_id(5000.0), "5.000");
+        assert_eq!(fmt_num_id(1600.0), "1.600");
+        assert_eq!(fmt_num_id(12500.0), "12.500");
+        assert_eq!(fmt_num_id(12345678.0), "12.345.678");
+        assert_eq!(fmt_num_id(1234567.5), "1.234.567,5");
+        assert_eq!(fmt_num_id(1234.05), "1.234,05");
+        assert_eq!(fmt_num_id(999.99), "999,99");
+        assert_eq!(fmt_num_id(-2500.0), "-2.500");
+        assert_eq!(fmt_num_id(5000.004), "5.000"); // dibulatkan ke 2 desimal
+    }
+
+    #[test]
+    fn test_urut_az() {
+        // v3.21: urut A-Z kolom LOKASI — case-insensitive, trim, stabil
+        assert_eq!(urut_az("11.2.1.1.01", "11.3.1.1.01"), std::cmp::Ordering::Less);
+        assert_eq!(urut_az("B2", "a1"), std::cmp::Ordering::Greater); // "A1" < "B2"
+        assert_eq!(urut_az("A1 ", " a1"), std::cmp::Ordering::Equal);
+    }
 
     #[test]
     fn test_to_num() {
