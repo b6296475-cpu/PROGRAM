@@ -81,6 +81,18 @@ MASTER DC, STOR, TRNH1 (TRNH HARIAN), TRNH2 (TRNH BULANAN).
   aktif; hapus folder snapshot bulan tertentu untuk memotret
   ulang. Sumber data tetap hanya menarik file TRNH HARIAN dari
   folder sumber (inisial TRNH - tidak berubah).
+- v3.20 - DETEKSI TRNH BULANAN (pengingat cerdas; permintaan:
+  "ditanggal dekat akhir bulan sudah upload tidak usah diberi
+  notif; saat notif muncul dan saya sudah update jangan diberi
+  notif lagi"): notif "SILAKAN UPDATE TRNH BULANAN" di 3 hari
+  terakhir bulan kini HANYA muncul bila DETEKSI belum melihat
+  file TRNH2 masuk sejak tanggal 1 bulan berjalan (terisi
+  otomatis tanggal 1 / upload manual - semuanya tercatat di
+  slot). File sudah masuk -> notif TIDAK muncul. Tombol TUTUP =
+  jangan tampilkan lagi bulan ini. Baris "DETEKSI TRNH BULANAN"
+  di layar ITEM TIDAK BERGERAK selalu menunjukkan status siklus
+  bulan berjalan (sudah/belum terisi + file terakhir) dan ikut
+  menutup notif yang sedang tampil begitu file masuk.
 - Riwayat upload tersimpan di layar (RIWAYAT BACKUP UPLOAD)
   dan lengkapnya di folder data: BACKUP\riwayat_backup.csv
   (bila folder data aktif dan bisa ditulis).

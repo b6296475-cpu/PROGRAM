@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.19">
+<meta name="npb-version" content="v3.20">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3713,6 +3713,7 @@ body .npbModal button.npbPrim:hover:not(:disabled){transform:translateY(-1px)}
     <div class="cpRow"><label>TRNH BULANAN (TRNH2) &mdash; stok H-7 s.d H-31:</label><span class="cpPath" id="itbTrnh2Name">belum dipilih</span>
       <button class="cpBtn" id="itbTrnh2Btn">Upload</button><input type="file" id="itbTrnh2Input" accept=".csv,.dbf" hidden>
       <span class="cpStat" id="itbTrnh2Stat"></span></div>
+    <div class="cpRow"><span class="cpStat" id="itbTrnh2Deteksi" style="width:auto;max-width:100%">DETEKSI TRNH BULANAN: memeriksa...</span></div>
     <div class="cpRow"><label>MASTERDC (.DBF/.CSV):</label><span class="cpPath" id="itbMdcName">belum dipilih</span>
       <button class="cpBtn" id="itbMdcBtn">Upload</button><input type="file" id="itbMdcInput" accept=".dbf,.csv" hidden>
       <span class="cpStat" id="itbMdcStat"></span></div>
@@ -11956,7 +11957,14 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
           for (var i = 0; i < (inp.files || []).length; i++) fl.push(inp.files[i]); /* snapshot sinkron */
           if (skip || !fl.length) return;
           /* upload langsung di fitur -> daftar ke slot SUMBER + backup; slot lalu diteruskan ke fitur lain yang memakainya */
-          inp.__npbPend = saveSlot(s.key, fl, { silent: true, srcInput: inp }).catch(function () {}).then(function () { inp.__npbPend = null; });
+          inp.__npbPend = saveSlot(s.key, fl, { silent: true, srcInput: inp }).catch(function () {}).then(function () {
+            inp.__npbPend = null;
+            /* v3.20: upload manual TRNH2 (mis. di layar ITEM TIDAK
+               BERGERAK) -> segarkan baris DETEKSI; bila siklus bulan
+               berjalan jadi terpenuhi, pengingat yang sedang tampil ikut
+               ditutup ("sudah update -> jangan diberi notif lagi"). */
+            if (s.key === "trnh2") { try { trnhBulanDeteksiMuat(); } catch (eV) {} }
+          });
         });
       });
     });
@@ -12468,7 +12476,13 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       }
     } catch (e) {
       try { await slogAdd({ waktu: new Date().toISOString(), fitur: "SUMBER", slot: "TRNH BULANAN", nama: "OTOMATIS TANGGAL 1 — gagal (" + why + ")", jumlah: 0, ukuran: null, backup: errMsg(e) }); } catch (eL2) {}
-    } finally { trnhBulanBusy = false; }
+    } finally {
+      trnhBulanBusy = false;
+      /* v3.20: segarkan baris DETEKSI TRNH BULANAN setelah pengisian
+         otomatis (buka aplikasi / AMBIL SEKARANG) — bila siklus bulan
+         berjalan baru saja terpenuhi, pengingat yang tampil ikut tutup. */
+      try { trnhBulanDeteksiMuat(); } catch (eV) {}
+    }
   }
 
   /* ---------- init ---------- */
@@ -12496,50 +12510,119 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     bootLoad();
   })();
 
-  /* ==================== v1.93: PENGINGAT TRNH BULANAN ====================
-     Permintaan pemilik: "untuk trnh bulanan ingatkan update file ketika
+  /* ==================== v1.93/v3.20: PENGINGAT + DETEKSI TRNH BULANAN ====================
+     v1.93 (permintaan pemilik): "untuk trnh bulanan ingatkan update file ketika
      tanggal akhir bulan jadi ketika program dibuka notif akan muncul
      silahkan update trnh bulanan". Saat program dibuka dan tanggal sudah
      MENJELANG AKHIR BULAN (3 hari terakhir bulan, termasuk tanggal akhir
-     bulan), notif muncul di MENU UTAMA. File TRNH BULANAN (TRNH2) memang
-     tidak pernah diambil otomatis dari folder sumber — harus di-update
-     manual tiap akhir bulan di layar ITEM TIDAK BERGERAK. Notif sekali per
-     sesi (ditutup bisa; muncul lagi saat program dibuka berikutnya). */
+     bulan), notif muncul di MENU UTAMA.
+     v3.20 (permintaan pemilik: "buat fitur khusus untuk TRNH bulanan semisal
+     ditanggal dekat akhir bulan sudah upload tidak usah diberi notif,
+     sedangkan saat notif muncul dan saya sudah update jangan diberi notif
+     lagi. Jadi TRNH bulanan ada deteksinya"): pengingat kini BERDETEKSI —
+     notif hanya muncul bila DETEKSI belum melihat file TRNH BULANAN masuk
+     selama bulan berjalan (terisi otomatis setiap tanggal 1 oleh
+     trnhBulananOtomatis, maupun upload manual di SUMBER DATA / ITEM TIDAK
+     BERGERAK — semuanya tercatat di slot). File sudah masuk bulan ini ->
+     TIDAK USAH diberi notif; tombol TUTUP = jangan tampilkan lagi bulan
+     ini; baris DETEKSI selalu tampil di layar ITEM TIDAK BERGERAK. */
   var BULAN_NAMA = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+  /* v3.20: DETEKSI murni — diberi waktu kini + stempel file TRNH2
+     terakhir, hasilnya tentu & mudah diuji. jendela = 3 hari terakhir
+     bulan (aturan v1.93 tidak berubah); siklusIni = file masuk sejak
+     tanggal 1 bulan berjalan; perluIngat = jendela tapi belum terisi. */
+  function trnhBulanSiklus(nowMs, terakhirMs) {
+    var d = new Date(nowMs);
+    var y = d.getFullYear(), m = d.getMonth();
+    var akhir = new Date(y, m + 1, 0).getDate();
+    var jendela = (akhir - d.getDate()) <= 3;
+    var awalMs = new Date(y, m, 1).getTime();
+    var siklusIni = (terakhirMs > 0) && (terakhirMs >= awalMs);
+    return { jendela: jendela, siklusIni: siklusIni, perluIngat: jendela && !siklusIni };
+  }
+
+  /* v3.20: stempel file TRNH2 terakhir dari slot — terbaru antara waktu
+     slot diisi (rec.uploaded, diperbarui setiap saveSlot) dan waktu file
+     (lastModified), supaya terisi otomatis & upload manual sama-sama
+     terdeteksi. */
+  async function trnhBulanTerakhir() {
+    var ms = 0, nama = null;
+    try {
+      var rec = await sget("trnh2");
+      if (rec && rec.files && rec.files.length) {
+        nama = rec.files[0].name;
+        for (var i = 0; i < rec.files.length; i++) ms = Math.max(ms, (rec.files[i] && rec.files[i].lastModified) || 0);
+      }
+      if (rec && rec.uploaded) { var u = new Date(rec.uploaded).getTime(); if (!isNaN(u)) ms = Math.max(ms, u); }
+    } catch (e) {}
+    return { ms: ms, nama: nama };
+  }
+
+  /* v3.20: baris DETEKSI TRNH BULANAN di layar ITEM TIDAK BERGERAK —
+     "fitur khusus" yang selalu terlihat tanpa menunggu notif. Begitu
+     siklus bulan berjalan terpenuhi, pengingat yang sedang tampil ikut
+     ditutup ("sudah update -> jangan diberi notif lagi"). */
+  async function trnhBulanDeteksiMuat() {
+    var el = document.getElementById("itbTrnh2Deteksi");
+    if (!el) return;
+    try {
+      var t = await trnhBulanTerakhir();
+      var det = trnhBulanSiklus(Date.now(), t.ms);
+      var kini = new Date();
+      var bln = BULAN_NAMA[kini.getMonth()] + " " + kini.getFullYear();
+      var ket = t.nama ? (t.nama + " — masuk " + fmtWaktu(t.ms)) : "belum ada file di slot";
+      if (det.siklusIni) {
+        el.style.color = "";
+        el.textContent = "✓ DETEKSI TRNH BULANAN: siklus " + bln + " SUDAH terisi (" + ket + ") — pengingat tidak muncul lagi bulan ini.";
+        var nag = document.getElementById("npbTrnhIngat");
+        if (nag && nag.parentNode) nag.parentNode.removeChild(nag);
+      } else {
+        el.style.color = "#e8b04b";
+        el.textContent = "⚠ DETEKSI TRNH BULANAN: siklus " + bln + " BELUM terisi (" + ket + ") — terisi otomatis setiap tanggal 1 dari backup; bila backup bulan lalu tidak ada, unggah file bulanan di sini.";
+      }
+    } catch (e) {}
+  }
+
   async function trnhBulananIngat() {
     try {
       if (window.__npbTrnhIngatTampil) return;
+      try { trnhBulanDeteksiMuat(); } catch (eV) {} /* v3.20: baris DETEKSI di layar ITB ikut disegarkan tiap buka */
       var kini = new Date();
       var akhir = new Date(kini.getFullYear(), kini.getMonth() + 1, 0).getDate();
       var sisa = akhir - kini.getDate();
       if (sisa > 3) return; /* belum menjelang akhir bulan */
       window.__npbTrnhIngatTampil = true;
-      var ketFile = "file TRNH bulanan belum pernah di-upload";
-      try {
-        var rec = await sget("trnh2");
-        if (rec && rec.files && rec.files.length) {
-          var ts = 0;
-          rec.files.forEach(function (f) { ts = Math.max(ts, (f && f.lastModified) || 0); });
-          if (ts) {
-            var d = new Date(ts);
-            ketFile = "file terakhir yang di-upload: " + rec.files[0].name + " (" + d.getDate() + " " + BULAN_NAMA[d.getMonth()] + " " + d.getFullYear() + ")";
-          }
-        }
-      } catch (eR) {}
+      /* v3.20 DETEKSI (permintaan pemilik: "ditanggal dekat akhir bulan
+         sudah upload tidak usah diberi notif"): file TRNH bulanan SUDAH
+         masuk bulan berjalan (otomatis tanggal 1 maupun upload manual,
+         semuanya tercatat di slot) -> TIDAK USAH diberi notif. */
+      var t = await trnhBulanTerakhir();
+      if (trnhBulanSiklus(Date.now(), t.ms).siklusIni) return;
+      /* v3.20: pengingat sudah ditutup bulan ini -> jangan muncul lagi */
+      var off = "";
+      try { off = localStorage.getItem("npbTrnhIngatOff") || ""; } catch (eL) {}
+      if (off === bulanKey(kini)) return;
+      var ketFile = t.nama ? ("file terakhir yang masuk slot: " + t.nama + " (" + fmtWaktu(t.ms) + ")") : "file TRNH bulanan belum pernah masuk slot";
       var menu = document.getElementById("npbMenu");
       if (!menu) return;
       var el = document.createElement("div");
       el.id = "npbTrnhIngat";
       el.style.cssText = "margin:0 0 12px;padding:13px 15px;border:1px solid var(--cyan);background:rgba(85,213,206,.10);border-radius:12px;font-size:13px;line-height:1.65";
       el.innerHTML = "&#128276; <b>SILAKAN UPDATE TRNH BULANAN.</b> Sudah menjelang akhir bulan (" +
-        akhir + " " + BULAN_NAMA[kini.getMonth()] + " " + kini.getFullYear() + ") &mdash; file <b>TRNH BULANAN</b> (TRNH2, stok H-7 s.d H-31) tidak diambil otomatis dari folder sumber, jadi unggah file bulan berikutnya lewat fitur <b>ITEM TIDAK BERGERAK</b>.<br>" +
+        akhir + " " + BULAN_NAMA[kini.getMonth()] + " " + kini.getFullYear() + ") dan <b>DETEKSI TRNH BULANAN</b> belum melihat file <b>TRNH BULANAN</b> (TRNH2, stok H-7 s.d H-31) masuk bulan ini &mdash; biasanya slot terisi otomatis setiap tanggal 1 dari backup; bila backup bulan lalu belum ada, unggah file bulanan lewat fitur <b>ITEM TIDAK BERGERAK</b>. Setelah file masuk, notifikasi ini tidak muncul lagi bulan ini.<br>" +
         "<span style='color:#9eb0c7;font-size:12px'>" + ketFile + "</span><br>" +
         "<button type='button' id='npbTrnhIngatBtn' style='margin-top:8px;border:0;border-radius:8px;padding:8px 14px;font-weight:bold;cursor:pointer;background:var(--cyan);color:#071321;font-size:12.5px'>BUKA ITEM TIDAK BERGERAK</button> " +
-        "<button type='button' id='npbTrnhIngatX' style='margin-top:8px;border:0;border-radius:8px;padding:8px 14px;font-weight:bold;cursor:pointer;background:#263d5a;color:#fff;font-size:12.5px'>TUTUP</button>";
+        "<button type='button' id='npbTrnhIngatX' style='margin-top:8px;border:0;border-radius:8px;padding:8px 14px;font-weight:bold;cursor:pointer;background:#263d5a;color:#fff;font-size:12.5px'>TUTUP &mdash; JANGAN TAMPILKAN LAGI BULAN INI</button>";
       menu.insertBefore(el, menu.firstChild);
       var bBuka = document.getElementById("npbTrnhIngatBtn"), bTutup = document.getElementById("npbTrnhIngatX");
       if (bBuka) bBuka.onclick = function () { try { window.npbOpen("itb"); } catch (eO) {} };
-      if (bTutup) bTutup.onclick = function () { if (el.parentNode) el.parentNode.removeChild(el); };
+      /* v3.20: TUTUP kini berarti JANGAN TAMPILKAN LAGI BULAN INI (kunci
+         per-bulan; bulan depan dievaluasi ulang oleh DETEKSI). */
+      if (bTutup) bTutup.onclick = function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        try { localStorage.setItem("npbTrnhIngatOff", bulanKey(kini)); } catch (eS) {}
+      };
     } catch (e) {}
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { trnhBulananIngat(); });
@@ -13355,6 +13438,50 @@ mod tests {
         assert!(
             INDEX_HTML.contains("awalan TRNH apa pun"),
             "hint slot TRNH1 tidak menyebut aturan baru"
+        );
+    }
+
+    #[test]
+    fn test_trnh_bulanan_deteksi() {
+        // v3.20 — permintaan pemilik: "buat fitur khusus untuk TRNH bulanan
+        // semisal ditanggal dekat akhir bulan sudah upload tidak usah
+        // diberi notif, sedangkan saat notif muncul dan saya sudah update
+        // jangan diberi notif lagi. Jadi TRNH bulanan ada deteksinya".
+        // (1) fungsi deteksi murni ada & hasilnya lengkap;
+        assert!(
+            INDEX_HTML.contains("function trnhBulanSiklus(nowMs, terakhirMs)"),
+            "deteksi murni trnhBulanSiklus hilang"
+        );
+        assert!(
+            INDEX_HTML.contains("siklusIni: siklusIni, perluIngat: jendela && !siklusIni"),
+            "hasil deteksi berubah bentuk"
+        );
+        // (2) pengingat digerbangi deteksi: file sudah masuk bulan berjalan
+        //     -> pulang tanpa notif;
+        assert!(
+            INDEX_HTML.contains("siklusIni) return;"),
+            "pengingat tidak berhenti saat siklus bulan ini terpenuhi"
+        );
+        // (3) stempel slot: waktu saveSlot (rec.uploaded) ikut dihitung
+        //     supaya terisi otomatis tanggal 1 & upload manual terdeteksi;
+        assert!(
+            INDEX_HTML.contains("ms = Math.max(ms, u)"),
+            "stempel rec.uploaded tidak ikut dihitung"
+        );
+        // (4) baris deteksi di layar ITEM TIDAK BERGERAK;
+        assert!(
+            INDEX_HTML.contains("itbTrnh2Deteksi"),
+            "baris DETEKSI TRNH BULANAN di layar ITB hilang"
+        );
+        // (5) TUTUP = jangan tampilkan lagi bulan ini (kunci per-bulan);
+        assert!(
+            INDEX_HTML.contains("npbTrnhIngatOff"),
+            "penutupan pengingat per-bulan hilang"
+        );
+        // (6) upload manual (hookInputs) ikut menyegarkan deteksi.
+        assert!(
+            INDEX_HTML.contains("s.key === \"trnh2\""),
+            "penyegaran deteksi saat upload manual TRNH2 hilang"
         );
     }
 }

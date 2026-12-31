@@ -292,7 +292,7 @@ modul tercatat via proses dpddup NYATA 2x; ekspor 403 tanpa sesi /
 penanda saringan muncul, teks baris tetap terbaca) + unit
 src/api/diagnostik.rs (3 uji: saring heks/token, saring field JSON,
 parser baris log).
-Semua 35 suite (233 uji) wajib hijau sebelum rilis tiap batch.
+Semua 35 suite (234 uji) wajib hijau sebelum rilis tiap batch.
 Uji audit input-jahat permanen: tests/audit_flow.rs (v3.17.1 — 25
 probe: JSON rusak/null/array, tipe salah, NUL byte di path, nama file
 300 karakter, username 5000 karakter, body 100KB di endpoint ringan,
@@ -434,6 +434,21 @@ Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
 (baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.20 — DETEKSI TRNH BULANAN (permintaan pemilik: "buat fitur
+  khusus untuk TRNH bulanan — dekat akhir bulan bila sudah upload
+  tidak usah diberi notif; saat notif muncul dan sudah update jangan
+  diberi notif lagi"): pengingat v1.93 (3 hari terakhir bulan) kini
+  digerbangi DETEKSI trnhBulanSiklus (fungsi murni) — notif hanya
+  bila slot TRNH2 belum menerima file sejak tanggal 1 bulan berjalan;
+  stempel = terbaru antara rec.uploaded (setiap saveSlot: otomatis
+  tanggal 1 / upload manual layar mana pun lewat hookInputs) &
+  lastModified file. TUTUP = jangan tampil lagi bulan ini
+  (localStorage npbTrnhIngatOff per bulan). Baris "DETEKSI TRNH
+  BULANAN" (itbTrnh2Deteksi) selalu tampil di layar ITEM TIDAK
+  BERGERAK; disegarkan setelah pengisian otomatis & upload manual;
+  notif yang sedang tampil ikut menutup saat siklus terpenuhi.
+  Uji: unit frontend test_trnh_bulanan_deteksi + cek fungsional
+  trnhBulanSiklus 11 kasus tanggal (cek-js-frontend.js).
 - v3.19 — SUMBER DATA TRNH1 (HARIAN) AMBIL AWALAN "TRNH" APA PUN
   (permintaan pemilik: "dibuat mengambil file yang awal katanya
   TRNH, jangan dibuat harus TRNH1 nama filenya"): autoMatch

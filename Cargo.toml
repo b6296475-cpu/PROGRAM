@@ -91,9 +91,10 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-# (v3.19: sumber TRNH1 ambil file berawalan TRNH apa pun — tidak
-# harus dinamai TRNH1; v3.18: tes otomatis harian + laporan Telegram.)
-version = "3.19.0"
+# (v3.20: deteksi TRNH bulanan — pengingat hanya bila bulan berjalan
+# belum terisi, TUTUP per-bulan, baris deteksi di layar ITB; v3.19:
+# sumber TRNH1 ambil file berawalan TRNH apa pun; v3.18: tes otomatis.)
+version = "3.20.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
