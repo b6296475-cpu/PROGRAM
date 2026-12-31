@@ -48,6 +48,10 @@ MASTER DC, STOR, TRNH1 (TRNH HARIAN), TRNH2 (TRNH BULANAN).
   klik tombol. Pengambilan OTOMATIS saat aplikasi dibuka tetap
   konservatif (file < 1 menit dilewati, hanya sehari untuk slot
   multi) agar file yang sedang diekspor tidak terpotong.
+  v3.19 - TRNH HARIAN: nama file cukup BERAWALAN "TRNH" apa pun
+  (mis. TRNHHARIAN.CSV, TRNH 261122.DBF, TRNHG034.CSV) - tidak
+  harus dinamai TRNH1. File yang mengandung "TRNH2" tanpa
+  tanggal tetap dianggap TRNH BULANAN dan tidak diambil otomatis.
   TRNH BULANAN (TRNH2) TIDAK diambil dari folder sumber -
   sejak v2.93 slot TRNH2 DIISI OTOMATIS (lihat bawah). Opsi
   "otomatis saat dibuka" mengambil file setiap aplikasi dibuka;

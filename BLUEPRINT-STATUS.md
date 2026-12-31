@@ -292,7 +292,7 @@ modul tercatat via proses dpddup NYATA 2x; ekspor 403 tanpa sesi /
 penanda saringan muncul, teks baris tetap terbaca) + unit
 src/api/diagnostik.rs (3 uji: saring heks/token, saring field JSON,
 parser baris log).
-Semua 35 suite (232 uji) wajib hijau sebelum rilis tiap batch.
+Semua 35 suite (233 uji) wajib hijau sebelum rilis tiap batch.
 Uji audit input-jahat permanen: tests/audit_flow.rs (v3.17.1 — 25
 probe: JSON rusak/null/array, tipe salah, NUL byte di path, nama file
 300 karakter, username 5000 karakter, body 100KB di endpoint ringan,
@@ -434,6 +434,17 @@ Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
 (baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.19 — SUMBER DATA TRNH1 (HARIAN) AMBIL AWALAN "TRNH" APA PUN
+  (permintaan pemilik: "dibuat mengambil file yang awal katanya
+  TRNH, jangan dibuat harus TRNH1 nama filenya"): autoMatch
+  (folder sumber) membalas slot TRNH1 untuk nama BERAWALAN "TRNH"
+  apa pun (TRNHHARIAN.CSV, TRNHSLS261122.DBF, TRNHG034.CSV ...)
+  sebelum pencocokan nama slot lain; ekstensi tetap csv/dbf;
+  saringan TRNH2/bulanan tetap jalan lebih dulu (mengandung
+  "TRNH2" tanpa tanggal diabaikan; TRNH+tanggal tetap file penuh);
+  hint slot TRNH1 + modal ITB ikut menerangkan aturan baru; uji:
+  unit frontend test_sumber_trnh_ambil_awalan_trnh (asersi aturan)
+  + cek fungsional autoMatch di skrip cek-js-frontend.js (26 kasus).
 - v3.18 — TES OTOMATIS HARIAN (permintaan pemilik): thread latar
   (pola backup harian) menguji 9 pemeriksaan inti sekali per hari &
   melaporkan ke bot Telegram PENGATURAN (send_telegram; mode uji CI

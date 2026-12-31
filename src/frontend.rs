@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.18">
+<meta name="npb-version" content="v3.19">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -10371,7 +10371,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }
     if (!UP.Trnh1 && !UP.Trnh2) {
       modal("File TRNH belum ada",
-        "Upload minimal SATU file TRNH (boleh keduanya):<br><br>&bull; <b>TRNH HARIAN (TRNH1)</b> &mdash; stok H-1 s.d H-6 (kolom STOCK01-06) &mdash; diambil otomatis dari SUMBER setiap hari<br>&bull; <b>TRNH BULANAN (TRNH2)</b> &mdash; stok H-7 s.d H-31 (kolom STOCK07-31) &mdash; sejak <b>v2.93 diisi OTOMATIS setiap tanggal 1</b> dari backup TRNH harian tanggal 1 bulan lalu (snapshot BACKUP\\TRNH-BULANAN\\, atau backup harian per tanggal di SUMBER\\TRNH1\\ bila snapshot belum ada &mdash; nama file tidak dipakai mencari); upload manual tetap bisa<br><br>File TRNH lengkap 31 hari juga bisa dipakai sendirian. TRNH HARIAN bisa diambil dari slot SUMBER DATA (tombol AMBIL DARI SUMBER); TRNH BULANAN datang otomatis dari slot (bisa juga lewat tombol Upload di sini).");
+        "Upload minimal SATU file TRNH (boleh keduanya):<br><br>&bull; <b>TRNH HARIAN (TRNH1)</b> &mdash; stok H-1 s.d H-6 (kolom STOCK01-06) &mdash; diambil otomatis dari SUMBER setiap hari; sejak v3.19 nama file cukup BERAWALAN <b>TRNH</b> apa pun, tidak harus TRNH1<br>&bull; <b>TRNH BULANAN (TRNH2)</b> &mdash; stok H-7 s.d H-31 (kolom STOCK07-31) &mdash; sejak <b>v2.93 diisi OTOMATIS setiap tanggal 1</b> dari backup TRNH harian tanggal 1 bulan lalu (snapshot BACKUP\\TRNH-BULANAN\\, atau backup harian per tanggal di SUMBER\\TRNH1\\ bila snapshot belum ada &mdash; nama file tidak dipakai mencari); upload manual tetap bisa<br><br>File TRNH lengkap 31 hari juga bisa dipakai sendirian. TRNH HARIAN bisa diambil dari slot SUMBER DATA (tombol AMBIL DARI SUMBER); TRNH BULANAN datang otomatis dari slot (bisa juga lewat tombol Upload di sini).");
       return;
     }
     running = true; $("itbBtn").disabled = true;
@@ -10644,7 +10644,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     { key: "disp",    no: 5, label: "DISP",      folder: "DISP",     hint: "DISP.csv",                         accept: ".csv",      use: ["KKSO", "EXPDATE"],         targets: [{ tab: "kkso", input: "kksoDispInput" }, { tab: "expdate", input: "expDispInput" }] },
     { key: "mdc",     no: 6, label: "MASTER DC", folder: "MASTERDC", hint: "MASTERDC (.DBF/.CSV)",              accept: ".dbf,.csv", use: ["KKSO", "EXPDATE", "ITEM TIDAK BERGERAK"], targets: [{ tab: "kkso", input: "kksoMdcInput" }, { tab: "expdate", input: "expMdcInput" }, { tab: "itb", input: "itbMdcInput" }] },
     { key: "stor",    no: 7, label: "STOR",      folder: "STOR",     hint: "STOR .DBF/.CSV",                   accept: ".dbf,.csv", use: ["KKSO", "EXPDATE"], targets: [{ tab: "kkso", input: "kksoStorInput" }, { tab: "expdate", input: "expStoInput" }] },
-    { key: "trnh",    no: 8, label: "TRNH1",     folder: "TRNH1",    hint: "trnh1.csv (harian)",                accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh1Input" }], alt: "TRNH" },
+    { key: "trnh",    no: 8, label: "TRNH1",     folder: "TRNH1",    hint: "TRNH*.csv/.dbf (harian — awalan TRNH apa pun)",                accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh1Input" }], alt: "TRNH" },
     /* v1.90: slot TRNH2 — pasangan TRNH1 untuk fitur ITEM TIDAK BERGERAK.
        v1.93: TRNH2 = TRNH BULANAN — manual:true berarti TIDAK PERNAH
        diambil otomatis dari folder sumber (autoMatch) dan TIDAK diisi
@@ -11994,7 +11994,12 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
      kata yang lebih panjang tidak salah tangkap (STOR tidak menangkap "STORE", DISP tidak
      menangkap "DISPLAY"); ekstensi tetap harus cocok dengan slot. Bila beberapa slot
      cocok, nama slot TERPANJANG menang (MASTERDC sebelum STOR) — urutan SLOTS sudah
-     meletakkan slot terpanjang duluan. */
+     meletakkan slot terpanjang duluan.
+     v3.19 (permintaan pemilik): KELUARGA TRNH — file yang BERAWALAN "TRNH"
+     (apa pun lanjutannya, mis. TRNHHARIAN.CSV / TRNHG034.CSV) LANGSUNG
+     masuk slot TRNH1 (TRNH HARIAN), tidak harus dinamai "TRNH1"; file
+     yang mengandung "TRNH2" tanpa tanggal tetap diabaikan (TRNH
+     BULANAN). */
   function autoMatch(name) {
     var nm = String(name || "");
     if (nm.charAt(0) === "." || nm.charAt(0) === "~") return null;
@@ -12013,6 +12018,20 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       while (nDigit0 < sisa0.length && sisa0.charAt(nDigit0) >= "0" && sisa0.charAt(nDigit0) <= "9") nDigit0++;
       var trnhTanggal = nDigit0 === 8 || nDigit0 === 6;
       if (!trnhTanggal && nn.indexOf("TRNH2") >= 0) return null; /* file TRNH bulanan -> abaikan */
+    }
+    /* v3.19 (permintaan pemilik: "untuk sumber data TRNH1 (harian) dibuat
+       mengambil file yang awal katanya TRNH, jangan dibuat harus TRNH1
+       nama filenya"): nama BERAWALAN "TRNH" apa pun langsung masuk slot
+       TRNH1 — TRNHHARIAN.CSV, TRNHSLS261122.DBF, TRNHG034.CSV semuanya
+       diambil. Syarat: ekstensi csv/dbf (sesuai kolom slot TRNH1) dan
+       BUKAN file TRNH2/bulanan (saringan di atas jalan lebih dulu —
+       mengandung "TRNH2" tanpa tanggal tetap diabaikan; TRNH+tanggal
+       tetap dihitung file TRNH penuh). Awalan TRNH MENANG atas
+       pencocokan nama slot lain. */
+    if (tAt0 === 0) {
+      for (var st = 0; st < SLOTS.length; st++) {
+        if (SLOTS[st].key === "trnh" && String(SLOTS[st].accept || "").split(",").indexOf(ext) >= 0) return "trnh";
+      }
     }
     var best = null, bestLen = -1;
     for (var i = 0; i < SLOTS.length; i++) {
@@ -13306,5 +13325,36 @@ mod tests {
                 m
             );
         }
+    }
+
+    #[test]
+    fn test_sumber_trnh_ambil_awalan_trnh() {
+        // v3.19 — permintaan pemilik: "untuk sumber data TRNH1 (harian)
+        // dibuat mengambil file yang awal katanya TRNH, jangan dibuat
+        // harus TRNH1 nama filenya". autoMatch (folder sumber) wajib
+        // membalas slot "trnh" untuk nama BERAWALAN "TRNH" apa pun
+        // (ekstensi tetap csv/dbf) SEBELUM pencocokan nama slot lain;
+        // saringan TRNH2/bulanan tetap jalan lebih dulu (tidak hilang).
+        assert!(
+            INDEX_HTML.contains("awal katanya TRNH, jangan dibuat harus TRNH1"),
+            "aturan awalan-TRNH v3.19 hilang dari autoMatch"
+        );
+        assert!(
+            INDEX_HTML.contains("SLOTS[st].key === \"trnh\""),
+            "balasan awal slot trnh v3.19 berubah bentuk"
+        );
+        assert!(
+            INDEX_HTML.contains("file TRNH bulanan -> abaikan"),
+            "saringan TRNH2/bulanan hilang dari autoMatch"
+        );
+        // keterangan pengguna ikut diperbarui (modal ITB + hint slot TRNH1)
+        assert!(
+            INDEX_HTML.contains("nama file cukup BERAWALAN"),
+            "keterangan modal TRNH HARIAN tidak menyebut aturan baru"
+        );
+        assert!(
+            INDEX_HTML.contains("awalan TRNH apa pun"),
+            "hint slot TRNH1 tidak menyebut aturan baru"
+        );
     }
 }
