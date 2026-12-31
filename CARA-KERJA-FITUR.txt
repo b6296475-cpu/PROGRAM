@@ -209,6 +209,21 @@ minor(H) dengan keterangan klasifikasi (Normal / Pindah Bulky
 Karton / Pindah Frac). Hasil: Perubahan Minor.csv ke folder
 laporan\ + History_minor.xlsx di output\. Tanggal proses format
 DD/MM/YYYY, default hari ini.
+v3.23 - PERBAIKAN CRASH "CLOSE SENDIRI" (laporan pemilik: "setiap
+proses perubahan minor aplikasi mengalami crash dan close
+sendiri"): dahulu setiap proses mengirim SELURUH data fallback
+deskripsi/qty slot SUMBER (MINOR + LPP, ratusan ribu baris) dari
+layar ke mesin dalam satu paket raksasa - memori aplikasi melonjak
+di dua sisi sekaligus sehingga Windows membunuh aplikasinya di
+tengah proses (masalah yang sama dengan v2.2/v2.4). Kini mesin
+membaca fallback itu SENDIRI dari salinan slot di FOLDER DATA
+(SUMBER\MINOR\<tanggal>\ dan SUMBER\LPP\<tanggal>\ - tanggal
+terbaru dipakai), jadi paket proses hanya ratusan byte dan memori
+tetap kecil berapa pun jumlah PLU-nya. Berlaku untuk MINOR, KDSB
+maupun FRAC. Bila folder data belum punya salinan slot MINOR/LPP
+(mis. folder data baru), fallback deskripsi/qty tidak terpakai -
+proses tetap jalan; upload ulang lewat SUMBER DATA sekali untuk
+membuat salinannya.
 
 10. ID DPD DOUBLE - MONITORING PER LINE
 ---------------------------------------

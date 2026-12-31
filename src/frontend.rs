@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.22">
+<meta name="npb-version" content="v3.23">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -6183,9 +6183,16 @@ var CP = (function () {
       customRootKey: env.customRootKey || null,
       minorText: env.minorText || null,
       minorName: env.minorName || null,
-      sumberDesc: (api.sumber.loaded && api.sumber.desc) ? api.sumber.desc : {},
-      sumberQty: (api.sumber.loaded && api.sumber.qty) ? api.sumber.qty : {},
-      sumberLoaded: !!api.sumber.loaded
+      /* v3.23 (perbaikan crash "close sendiri" saat proses perubahan):
+         TIDAK LAGI mengirim sumberDesc/sumberQty UTUH (map ratusan ribu
+         entri = JSON puluhan MB di WebView + parse ganda di host = puncak
+         memori yang mematikan aplikasi — pola yang sama dengan v2.2/v2.4).
+         Cukup beri tahu host bahwa slot sumber terpasang; HOST membaca
+         sendiri salinan slot MINOR/LPP dari FOLDER DATA\SUMBER\<slot>\
+         (streaming) lewat penanda sumberDariFolder. Hasil identik karena
+         salinan folder itu file yang sama dengan isi slot. */
+      sumberLoaded: !!api.sumber.loaded,
+      sumberDariFolder: !!api.sumber.loaded
     };
     var r;
     try {
@@ -13598,6 +13605,27 @@ mod tests {
         assert!(
             INDEX_HTML.contains("komputer harus menyala"),
             "keterangan syarat komputer menyala tidak ada"
+        );
+    }
+
+    #[test]
+    fn test_perubahan_body_kecil_v323() {
+        // v3.23 — laporan pemilik "setiap proses perubahan minor aplikasi
+        // mengalami crash dan close sendiri": frontend TIDAK LAGI mengirim
+        // sumberDesc/sumberQty utuh (map ratusan ribu entri = JSON puluhan
+        // MB = puncak memori yang mematikan aplikasi); cukup penanda
+        // sumberDariFolder — host membaca salinan slot di folder data.
+        assert!(
+            !INDEX_HTML.contains("sumberDesc: (api.sumber.loaded"),
+            "body host masih mengirim map sumberDesc utuh (pemicu crash)",
+        );
+        assert!(
+            INDEX_HTML.contains("sumberDariFolder: !!api.sumber.loaded"),
+            "penanda sumberDariFolder tidak dikirim",
+        );
+        assert!(
+            INDEX_HTML.contains("close sendiri"),
+            "catatan alasan perbaikan crash tidak ada di komentar",
         );
     }
 }

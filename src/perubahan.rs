@@ -22,9 +22,9 @@
 //   file sehingga aplikasi bisa kehabisan memori dan CLOSE SENDIRI saat proses).
 
 use crate::convert::{
-    csv_line, folder_bulan, nstr_idx, pstr_idx, read_csv_stream, Tgl,
+    csv_line, folder_bulan, is_int, nstr_idx, pstr_idx, read_csv_stream, Tgl,
 };
-use crate::jsutil::{js_num_string, js_tofix};
+use crate::jsutil::{js_num_string, js_tofix, to_num};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::io::{Seek, SeekFrom, Write};
@@ -250,6 +250,169 @@ fn kandidat(key: &str) -> &'static [&'static str] {
 }
 
 // ================= input / output =================
+
+/// v3.23 (laporan pemilik: "setiap proses perubahan minor aplikasi
+/// mengalami crash dan close sendiri"): fallback deskripsi/qty SUMBER
+/// kini dibaca HOST SENDIRI dari salinan slot di FOLDER DATA —
+/// `SUMBER\MINOR\<tanggal>\<file>` + `SUMBER\LPP\<tanggal>\<file>`
+/// (backup slot v1.71; tanggal terbaru menang) — dan frontend TIDAK
+/// LAGI mengirim map utuh sumberDesc/sumberQty di body (ratusan ribu
+/// entri = JSON puluhan MB yang dibangun & di-parse dua sisi = puncak
+/// memori yang mematikan aplikasi di PC kecil — pola perbaikan yang
+/// sama dengan v2.2/v2.4 "berhenti mengirim salinan utuh").
+/// Kolom & perilaku PERSIS api.sumberFeedMinor/sumberFeedLpp frontend:
+/// desc = PLU -> [DESKRIPSI|DESC|DESCRIPTION|DESC2] (entri pertama
+/// menang); qty = PLU/PRDCD/PRD/KODE -> [QTY_LPP|TOTAL|QTY|LPP], bila
+/// kosong dan ada kolom G034 = G034+G139+G251 (bulat dipangkas);
+/// kunci = norm_plu_js (nol depan dibuang). Kembalikan (desc, qty,
+/// catatan log).
+pub fn baca_sumber_folder(
+    main: &std::path::Path,
+) -> (BTreeMap<String, String>, BTreeMap<String, String>, Vec<String>) {
+    let mut catatan: Vec<String> = Vec::new();
+    let mut desc: BTreeMap<String, String> = BTreeMap::new();
+    let mut qty: BTreeMap<String, String> = BTreeMap::new();
+    let feed = |slot: &str| -> Option<std::path::PathBuf> {
+        // folder tanggal terbaru di FOLDER DATA\SUMBER\<slot>\
+        let base = main.join("SUMBER").join(slot);
+        let rd = std::fs::read_dir(&base).ok()?;
+        let mut terbaru: Option<String> = None;
+        for e in rd.flatten() {
+            let ok_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            if !ok_dir {
+                continue;
+            }
+            let n = e.file_name().to_string_lossy().to_string();
+            let lebih_baru = terbaru
+                .as_deref()
+                .map(|t: &str| n.as_str() > t)
+                .unwrap_or(true);
+            if lebih_baru {
+                terbaru = Some(n);
+            }
+        }
+        terbaru.map(|t| base.join(t))
+    };
+    // ---- MINOR -> desc ----
+    if let Some(dir) = feed("MINOR") {
+        let mut n_file = 0usize;
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let nama = e.file_name().to_string_lossy().to_lowercase();
+                if !(nama.ends_with(".csv") || nama.ends_with(".txt")) {
+                    continue;
+                }
+                let b = match std::fs::read(e.path()) {
+                    Ok(b) => b,
+                    Err(_) => continue,
+                };
+                let teks = decode_buf(&b);
+                let it = match read_csv_stream(&teks, &nama) {
+                    Ok(it) => it,
+                    Err(_) => continue,
+                };
+                let c_plu = it.find_col(&["PLU", "PRDCD"]);
+                let c_desc = it.find_col(&["DESKRIPSI", "DESC", "DESCRIPTION", "DESC2"]);
+                if c_plu.is_none() {
+                    continue;
+                }
+                n_file += 1;
+                for row in it {
+                    let k = norm_plu_js(&nstr_idx(&row, c_plu));
+                    if k.is_empty() || desc.contains_key(&k) {
+                        continue;
+                    }
+                    if let Some(cd) = c_desc {
+                        let d = js_trim(&pstr_idx(&row, Some(cd)));
+                        if !d.is_empty() {
+                            desc.insert(k, d);
+                        }
+                    }
+                }
+            }
+        }
+        catatan.push(format!(
+            "sumber desc: {} PLU dari {}\\{} (salinan slot MINOR di folder data)",
+            desc.len(),
+            dir.parent().map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).unwrap_or_default(),
+            dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+        ));
+        let _ = n_file;
+    } else {
+        catatan.push(
+            "sumber desc: salinan slot MINOR belum ada di folder data (SUMBER\\MINOR) \u{2014} fallback deskripsi tidak dipakai".into(),
+        );
+    }
+    // ---- LPP -> qty ----
+    if let Some(dir) = feed("LPP") {
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let nama = e.file_name().to_string_lossy().to_lowercase();
+                if !(nama.ends_with(".csv") || nama.ends_with(".txt")) {
+                    continue;
+                }
+                let b = match std::fs::read(e.path()) {
+                    Ok(b) => b,
+                    Err(_) => continue,
+                };
+                let teks = decode_buf(&b);
+                let it = match read_csv_stream(&teks, &nama) {
+                    Ok(it) => it,
+                    Err(_) => continue,
+                };
+                let c_plu = it.find_col(&["PLU", "PRDCD", "PRD", "KODE"]);
+                let c_qty = it.find_col(&["QTY_LPP", "TOTAL", "QTY", "LPP"]);
+                let c_g34 = it.find_col(&["G034"]);
+                let c_g39 = it.find_col(&["G139"]);
+                let c_g51 = it.find_col(&["G251"]);
+                if c_plu.is_none() {
+                    continue;
+                }
+                for row in it {
+                    let k = norm_plu_js(&nstr_idx(&row, c_plu));
+                    if k.is_empty() || qty.contains_key(&k) {
+                        continue;
+                    }
+                    let mut q = js_trim(&pstr_idx(&row, c_qty));
+                    if q.is_empty() && c_g34.is_some() {
+                        let g = |c: Option<usize>| -> f64 {
+                            match c {
+                                Some(ci) => {
+                                    let v = js_trim(&pstr_idx(&row, Some(ci)));
+                                    if v.is_empty() {
+                                        0.0
+                                    } else {
+                                        to_num(&v)
+                                    }
+                                }
+                                None => 0.0,
+                            }
+                        };
+                        let tot = g(c_g34) + g(c_g39) + g(c_g51);
+                        q = if is_int(tot) {
+                            format!("{}", tot as i64)
+                        } else {
+                            js_num_string(tot)
+                        };
+                    }
+                    if !q.is_empty() {
+                        qty.insert(k, q);
+                    }
+                }
+            }
+        }
+        catatan.push(format!(
+            "sumber qty: {} PLU dari {} (salinan slot LPP di folder data)",
+            qty.len(),
+            dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+        ));
+    } else {
+        catatan.push(
+            "sumber qty: salinan slot LPP belum ada di folder data (SUMBER\\LPP) \u{2014} fallback qty tidak dipakai".into(),
+        );
+    }
+    (desc, qty, catatan)
+}
 
 pub struct PerubahanInput<'a> {
     pub mod_key: String,
@@ -2457,6 +2620,53 @@ pub fn result_to_value(out: &PerubahanOutput, written: &[String]) -> Value {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    /// v3.23: host membaca fallback desc/qty dari salinan slot SUMBER di
+    /// folder data — persis perilaku api.sumberFeedMinor/sumberFeedLpp
+    /// (tanggal terbaru menang; kunci norm nol-depan; qty G034+G139+G251).
+    #[test]
+    fn test_baca_sumber_folder() {
+        let dir = std::env::temp_dir().join(format!("bli-sumber-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // tanggal LAMA harus kalah dari tanggal BARU
+        let lama = dir.join("SUMBER").join("MINOR").join("2026-12-01");
+        let baru = dir.join("SUMBER").join("MINOR").join("2026-12-30");
+        std::fs::create_dir_all(&lama).unwrap();
+        std::fs::create_dir_all(&baru).unwrap();
+        std::fs::write(lama.join("minor.csv"), "PLU,DESKRIPSI\r\n00111,DESKRIPSI-LAMA\r\n").unwrap();
+        std::fs::write(
+            baru.join("minor.csv"),
+            "PLU,DESC2\r\n00222,DESKRIPSI-BARU\r\n00333,DARI-SUMBER\r\n",
+        )
+        .unwrap();
+        let lpp = dir.join("SUMBER").join("LPP").join("2026-12-30");
+        std::fs::create_dir_all(&lpp).unwrap();
+        std::fs::write(
+            lpp.join("lpp.csv"),
+            "PRDCD,QTY_LPP,G034,G139,G251\r\n00333,,5,2.5,1\r\n00444,7,9,0,0\r\n",
+        )
+        .unwrap();
+        let (desc, qty, catatan) = baca_sumber_folder(&dir);
+        assert_eq!(desc.get("222").map(|s| s.as_str()), Some("DESKRIPSI-BARU"));
+        assert_eq!(desc.get("333").map(|s| s.as_str()), Some("DARI-SUMBER"));
+        assert!(
+            desc.get("111").is_none(),
+            "tanggal lama tidak boleh ikut (tanggal terbaru menang)"
+        );
+        assert_eq!(qty.get("333").map(|s| s.as_str()), Some("8.5"), "G034+G139+G251 = 5+2.5+1");
+        assert_eq!(qty.get("444").map(|s| s.as_str()), Some("7"), "QTY_LPP dipakai bila terisi");
+        assert!(!catatan.is_empty(), "ada catatan sumber");
+        // tanpa SUMBER\LPP lain: folder tanpa salinan -> map kosong + catatan
+        let dir2 = std::env::temp_dir().join(format!("bli-sumber-folder-2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir2);
+        std::fs::create_dir_all(&dir2).unwrap();
+        let (d2, q2, c2) = baca_sumber_folder(&dir2);
+        assert!(d2.is_empty() && q2.is_empty());
+        assert!(c2.iter().any(|c| c.contains("belum ada")));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
+    }
+
 
     /// decoder base64 kecil (tanpa crate) untuk membandingkan file golden.
     fn b64dec(s: &str) -> Vec<u8> {

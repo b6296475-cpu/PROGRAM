@@ -292,7 +292,7 @@ modul tercatat via proses dpddup NYATA 2x; ekspor 403 tanpa sesi /
 penanda saringan muncul, teks baris tetap terbaca) + unit
 src/api/diagnostik.rs (3 uji: saring heks/token, saring field JSON,
 parser baris log).
-Semua 36 suite (243 uji) wajib hijau sebelum rilis tiap batch.
+Semua 36 suite (247 uji) wajib hijau sebelum rilis tiap batch.
 Uji audit input-jahat permanen: tests/audit_flow.rs (v3.17.1 — 25
 probe: JSON rusak/null/array, tipe salah, NUL byte di path, nama file
 300 karakter, username 5000 karakter, body 100KB di endpoint ringan,
@@ -434,6 +434,22 @@ Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
 (baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.23 — PERBAIKAN CRASH "CLOSE SENDIRI" SAAT PROSES PERUBAHAN
+  MINOR (laporan pemilik: "setiap proses perubahan minor aplikasi
+  mengalami crash dan close sendiri"): frontend TIDAK LAGI mengirim
+  map utuh sumberDesc/sumberQty (ratusan ribu entri = JSON puluhan MB
+  dibangun di WebView + parse ganda di host = puncak memori yang
+  mematikan aplikasi — sisa "salinan utuh" terakhir, pola perbaikan
+  v2.2/v2.4); host kini membaca fallback desc/qty SENDIRI dari
+  salinan slot SUMBER di FOLDER DATA\SUMBER\MINOR\<tgl-terbaru>\ +
+  SUMBER\LPP\<tgl-terbaru>\ (baca_sumber_folder perubahan.rs —
+  streaming, kolom & kunci persis sumberFeedMinor/sumberFeedLpp;
+  penanda body sumberDariFolder; jalur lawas tetap didukung untuk
+  kompatibilitas). Uji: unit test_baca_sumber_folder (tanggal
+  terbaru menang, G034+G139+G251, tanpa salinan) +
+  uji_perubahan_sumber_dari_folder_v323 (end-to-end: body < 400 byte,
+  deskripsi+qty dari SUMBER\ terpakai di tabel minor.csv; jalur lawas
+  regresi) + uji statis frontend test_perubahan_body_kecil_v323.
 - v3.22 — TES MALAM OTOMATIS TANPA APLIKASI DIBUKA (permintaan
   pemilik: "komputer saya memang nyala terus akan tetapi tidak
   selalu dibuka aplikasinya... setiap jam 00:00"): mode diam

@@ -360,6 +360,11 @@ pub(super) fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
         sumber_qty: std::collections::BTreeMap<String, String>,
         #[serde(rename = "sumberLoaded", default)]
         sumber_loaded: bool,
+        /// v3.23: fallback desc/qty dibaca HOST SENDIRI dari salinan slot
+        /// SUMBER di folder data (SUMBER\MINOR + SUMBER\LPP) — frontend
+        /// tidak lagi mengirim map utuh (pemicu crash "close sendiri").
+        #[serde(rename = "sumberDariFolder", default)]
+        sumber_dari_folder: bool,
     }
     let b: PerBody = match serde_json::from_slice(body) {
         Ok(v) => v,
@@ -406,6 +411,17 @@ pub(super) fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
         }
     };
 
+    // v3.23: sumber dari FOLDER (host membaca salinan slot SUMBER sendiri,
+    // streaming) — body permintaan jadi KECIL; map utuh lawas tetap
+    // diterima (kompatibel) bila sumberDariFolder tidak dikirim.
+    let (sumber_desc, sumber_qty) = if b.sumber_dari_folder {
+        let (d, q, _catatan) = crate::perubahan::baca_sumber_folder(&main);
+        (d, q)
+    } else {
+        (b.sumber_desc, b.sumber_qty)
+    };
+    let sumber_loaded = b.sumber_loaded || (b.sumber_dari_folder && !sumber_desc.is_empty());
+
     let inp = crate::perubahan::PerubahanInput {
         mod_key: b.mod_key,
         tanggal,
@@ -416,9 +432,9 @@ pub(super) fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
         custom_root: b.custom_root,
         minor_text: b.minor_text,
         minor_name: b.minor_name,
-        sumber_desc: b.sumber_desc,
-        sumber_qty: b.sumber_qty,
-        sumber_loaded: b.sumber_loaded,
+        sumber_desc,
+        sumber_qty,
+        sumber_loaded,
     };
 
     let out = match crate::perubahan::run(&inp) {
