@@ -40,6 +40,7 @@ header `X-NPB-Token` sesi aplikasi (server.rs route → 401 bila beda).
 | /api/health | POST | — | ringan | v3.16 (Fase 5 §3.6): agregasi Health Center — baca-saja, semua pengguna (src/api/kesehatan.rs) |
 | /api/diagnostic | POST | — | ringan | v3.17 (Fase 5 §3.6): ringkasan diagnostik — modul/galat/izin folder/koneksi (semua pengguna) |
 | /api/diagnostic/export | POST | {session} | ringan | v3.17: laporan teks HANYA SESI ADMIN (sesi_admin_guard); rahasia disaring mekanis |
+| /api/tesotomatis/run | POST | {session} | ringan | v3.18: TES SEKARANG (admin) — 9 pemeriksaan inti + laporan Telegram (src/tes_otomatis.rs) |
 | /api/versions | POST | — | ringan | versi aktif/bawaan/backup |
 | /api/update/apply | POST | {session?} | ringan | v2.99: bypass OTP hanya sesi ADMIN (T3); tanpa sesi = jalur operator (OTP) |
 | /api/update/download | POST | {repo} | ringan | host mengunci SHA; repo tersimpan admin menang |
@@ -291,7 +292,7 @@ modul tercatat via proses dpddup NYATA 2x; ekspor 403 tanpa sesi /
 penanda saringan muncul, teks baris tetap terbaca) + unit
 src/api/diagnostik.rs (3 uji: saring heks/token, saring field JSON,
 parser baris log).
-Semua 33 suite (225 uji) wajib hijau sebelum rilis tiap batch.
+Semua 35 suite (232 uji) wajib hijau sebelum rilis tiap batch.
 Uji audit input-jahat permanen: tests/audit_flow.rs (v3.17.1 — 25
 probe: JSON rusak/null/array, tipe salah, NUL byte di path, nama file
 300 karakter, username 5000 karakter, body 100KB di endpoint ringan,
@@ -433,6 +434,14 @@ Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
 (baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.18 — TES OTOMATIS HARIAN (permintaan pemilik): thread latar
+  (pola backup harian) menguji 9 pemeriksaan inti sekali per hari &
+  melaporkan ke bot Telegram PENGATURAN (send_telegram; mode uji CI
+  BLI_OTP_TEST_CODE = kirim dilewati); TES SEKARANG admin
+  /api/tesotomatis/run + tombol panel DIAGNOSTIK; hasil terakhir di
+  ringkasan diagnostik; uji: unit (putaran lulus, susun pesan) +
+  tesotomatis_flow (9/9 lulus, gerbang admin, kirim dilewati mode
+  uji, status tersimpan).
 - v3.17.3 — PERBAIKAN "HANYA AKUN npb YANG BISA MASUK": login cadangan
   lokal (patch data-21.dat — bila backend tak bisa memverifikasi akun,
   doLogin jatuh ke loginCadangan lewat akun tertanam npb; chip "sesi

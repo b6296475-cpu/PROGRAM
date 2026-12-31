@@ -47,6 +47,34 @@ pub(super) fn api_diagnostic(state: &AppState, _body: &[u8]) -> Reply {
         "jumlahGalat": hitung_galat_total(state),
         "folder": cek_folder(state),
         "koneksi": cek_koneksi(),
+        // v3.18: hasil tes otomatis terakhir (harian latar / TES SEKARANG)
+        "tesOtomatis": crate::tes_otomatis::baca_terakhir(state),
+    }))
+}
+
+/// POST /api/tesotomatis/run — TES SEKARANG (khusus SESI ADMIN): jalankan
+/// rangkaian pemeriksaan inti yang sama dengan tes harian latar, catat
+/// hasil, lalu kirim laporan ke bot Telegram PENGATURAN (dilewati di mode
+/// uji CI). Balasan: rincian per pemeriksaan.
+pub(super) fn api_tesotomatis_run(state: &AppState, body: &[u8]) -> Reply {
+    if let Some(r) = sesi_admin_guard(state, body) {
+        return r;
+    }
+    let (h, terkirim) = crate::tes_otomatis::putaran(state);
+    Reply::ok_json(json!({
+        "ok": h.gagal() == 0,
+        "lulus": h.lulus(),
+        "gagal": h.gagal(),
+        "dilewati": h.dilewati(),
+        "total": h.daftar.len(),
+        "ms": h.ms,
+        "versi": h.versi,
+        "terkirimTelegram": terkirim,
+        "daftar": h.daftar.iter().map(|(nama, galat)| json!({
+            "nama": nama,
+            "lulus": galat.is_none(),
+            "pesan": galat,
+        })).collect::<Vec<_>>(),
     }))
 }
 

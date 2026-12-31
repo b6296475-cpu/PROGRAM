@@ -41,6 +41,10 @@ pub fn start(state: Arc<AppState>, listener: TcpListener) -> std::io::Result<u16
     // latar menyala bersama server (sekali per hari; retensi + uji
     // pemulihan; lihat src/backup.rs). Windows & Linux sama-sama lewat.
     crate::backup::mulai(state.clone());
+    // v3.18 (permintaan pemilik): TES OTOMATIS HARIAN — thread latar
+    // menguji inti aplikasi sekali per hari & melaporkan ke bot Telegram
+    // PENGATURAN (src/tes_otomatis.rs).
+    crate::tes_otomatis::mulai(state.clone());
     std::thread::Builder::new()
         .name("bli-pengawas-server".into())
         .spawn(move || pengawas(state, listener))

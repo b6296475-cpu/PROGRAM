@@ -26,6 +26,12 @@ name = "bli"
 # yang jelas. Uji statis tests/frontend_scope.rs menjaga kelas bug
 # lintas-scope ini tidak kembali.
 #
+# v3.18 (permintaan pemilik): TES OTOMATIS HARIAN — thread latar
+# menguji 9 pemeriksaan inti aplikasi sekali per hari & mengirim
+# ringkasan ke bot Telegram PENGATURAN (src/tes_otomatis.rs; TES
+# SEKARANG manual via /api/tesotomatis/run admin + tombol panel
+# DIAGNOSTIK; mode uji CI BLI_OTP_TEST_CODE = kirim dilewati).
+#
 # v3.17.1 (AUDIT): tutup celah NUL-byte di jalur fs/* (dulu dijawab
 # 500 "Kesalahan internal", kini 400 di gerbang sanitize_rel_path) +
 # io_err memetakan InvalidInput/InvalidFilename (mis. nama file
@@ -85,7 +91,7 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-version = "3.17.3"
+version = "3.18.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

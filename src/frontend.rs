@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.17.3">
+<meta name="npb-version" content="v3.18">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3253,7 +3253,7 @@ body .npbModal button.npbPrim:hover:not(:disabled){transform:translateY(-1px)}
     <div class="cpTitle">DIAGNOSTIK (DIAGNOSTIC CENTER) <span class="cpStat dim" id="dgTag"></span></div>
     <div class="status" id="dgStatus">Memuat diagnostik&hellip;</div>
     <div class="tablewrap" style="max-height:260px"><table><thead><tr><th>Item</th><th>Nilai</th></tr></thead><tbody id="dgBody"><tr><td colspan="2">Belum dimuat.</td></tr></tbody></table></div>
-    <div class="cpRow"><button class="cpBtn" onclick="dgMuat(true)" title="Baca ulang diagnostik SEKARANG: statistik modul (durasi proses), galat terbaru, izin folder data, koneksi pembaruan.">MUAT ULANG</button><button class="cpBtn" onclick="dgEkspor()" title="Unduh laporan diagnostik lengkap sebagai file teks (KHUSUS ADMIN; rahasia/token otomatis disaring dari laporan).">UNDUH LAPORAN DIAGNOSTIK</button><span class="cpStat dim">durasi proses modul &middot; galat terbaru &middot; izin folder &middot; koneksi &middot; unduh laporan (admin)</span></div>
+    <div class="cpRow"><button class="cpBtn" onclick="dgMuat(true)" title="Baca ulang diagnostik SEKARANG: statistik modul (durasi proses), galat terbaru, izin folder data, koneksi pembaruan.">MUAT ULANG</button><button class="cpBtn" onclick="dgEkspor()" title="Unduh laporan diagnostik lengkap sebagai file teks (KHUSUS ADMIN; rahasia/token otomatis disaring dari laporan).">UNDUH LAPORAN DIAGNOSTIK</button><button class="cpBtn" onclick="tesOtoRun()" title="Jalankan TES OTOMATIS sekarang: 9 pemeriksaan inti aplikasi (mesin, keamanan, penyimpanan, folder data) lalu kirim ringkasan ke bot Telegram PENGATURAN. Tes yang sama juga berjalan sendiri sekali per hari di latar belakang.">TES SEKARANG + LAPOR TELEGRAM</button><span class="cpStat dim">durasi proses modul &middot; galat terbaru &middot; izin folder &middot; koneksi &middot; unduh laporan (admin)</span></div>
    </div>
   </div>
  </section>
@@ -11850,6 +11850,8 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       baris.push(["Galat terbaru", g.length ? g.length + " (dari " + (r.jumlahGalat || 0) + " total) \u2014 terakhir: " + (g.length ? escS(g[g.length - 1].pesan || "").substring(0, 80) : "") : "tidak ada galat tercatat"]);
       baris.push(["Izin folder data", r.folder && r.folder.ada ? (r.folder.nama || "?") + " \u2014 " + (r.folder.izin === "ok" ? "TULIS OK" : r.folder.izin) : "folder data belum dipilih"]);
       baris.push(["Koneksi pembaruan (GitHub)", r.koneksi ? r.koneksi.github : "tidak diketahui"]);
+      var to = r.tesOtomatis;
+      baris.push(["Tes otomatis terakhir", to && to.tanggal ? to.tanggal + " \u2014 " + (to.lulus || 0) + "/" + (to.total || 0) + " lulus" + (to.gagal > 0 ? " \u2014 ADA GAGAL" : " \u2014 sehat") : "belum pernah berjalan"]);
       el.textContent = "Ringkasan diagnostik terkini (rincian lengkap: unduh laporan).";
       if (tag) tag.textContent = "OK";
       if (tb) tb.innerHTML = baris.map(function (b) {
@@ -11893,6 +11895,41 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }
   }
   window.dgEkspor = dgEkspor;
+
+  /* v3.18: TES OTOMATIS — tombol TES SEKARANG menjalankan 9 pemeriksaan
+     inti di backend (mesin, keamanan, penyimpanan, folder data) lalu
+     mengirim ringkasan ke bot Telegram PENGATURAN. Yang sama berjalan
+     sendiri sekali per hari di latar belakang (hasil terakhir tampil di
+     ringkasan diagnostik). */
+  async function tesOtoRun() {
+    var el = $("dgStatus");
+    if (el) el.textContent = "Menjalankan tes otomatis (\u00b19 pemeriksaan inti)...";
+    try {
+      var r = await pj("tesotomatis/run", {});
+      if (r && r.error && r.code === "AdminOnly") {
+        if (el) el.textContent = "TES SEKARANG hanya untuk ADMIN \u2014 masuk sebagai admin lalu ulangi.";
+        return;
+      }
+      if (!r || typeof r.ok !== "boolean") throw new Error("balasan tidak dikenal");
+      var pesan = "TES OTOMATIS: " + r.lulus + "/" + (r.total - (r.dilewati || 0)) + " lulus" +
+        ((r.dilewati || 0) > 0 ? " (" + r.dilewati + " opsional dilewati)" : "") +
+        " \u2014 " + ((r.ms || 0) / 1000).toFixed(1) + " dtk";
+      if (r.gagal > 0) {
+        pesan += " \u2014 GAGAL: ";
+        for (var i = 0; i < (r.daftar || []).length; i++) {
+          if (r.daftar[i] && r.daftar[i].pesan && (r.daftar[i].pesan || "").indexOf("dilewati") < 0) {
+            pesan += r.daftar[i].nama + "; ";
+          }
+        }
+      }
+      pesan += r.terkirimTelegram ? " \u2014 laporan terkirim ke Telegram \u2705" : " \u2014 bot belum dikonfigurasi (hasil di log)";
+      if (el) el.textContent = pesan;
+      dgMuat(true);
+    } catch (e) {
+      if (el) el.textContent = "Gagal menjalankan tes (" + errMsg(e) + ").";
+    }
+  }
+  window.tesOtoRun = tesOtoRun;
 
   /* ---------- pemilih file untuk slot (satu input dipakai bergantian) ---------- */
   window.sumberPick = function (key) {

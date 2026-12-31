@@ -491,3 +491,20 @@ teks lengkap: versi, permintaan, statistik modul, folder+disk,
 backup, koneksi, galat, dan ekor log. Rahasia (sandi/token sesi/
 token bot) OTOMATIS DISARING dari laporan - aman dilampirkan saat
 minta bantuan.
+
+19. TES OTOMATIS HARIAN + LAPORAN BOT TELEGRAM (v3.18)
+-------------------------------------------------------
+Sekali per hari (otomatis, di latar belakang saat aplikasi
+menyala), aplikasi menguji dirinya sendiri: 9 pemeriksaan inti
+(penyimpanan file, sanitasi jalur/keamanan, rahasia, manifest
+pembaruan, mesin sandi, mesin DPD DOUBLE, stempel waktu, dan
+folder data). Hasilnya dikirim ke BOT TELEGRAM yang sudah
+dipasang di PENGATURAN (bot yang sama dengan persetujuan
+pembaruan) - pesan ringkas: tanggal, versi, berapa lulus, dan
+daftar masalah bila ada. Bila bot belum dikonfigurasi, hasil
+tetap dicatat di log aplikasi.
+Tombol "TES SEKARANG + LAPOR TELEGRAM" di panel DIAGNOSTIK
+(khusus admin) menjalankan tes yang sama kapan pun Anda mau.
+Hasil tes terakhir juga tampil di baris "Tes otomatis terakhir"
+ringkasan diagnostik. Tes hanya memakai file contoh kecil dan
+folder sementara - data Anda tidak tersentuh.
