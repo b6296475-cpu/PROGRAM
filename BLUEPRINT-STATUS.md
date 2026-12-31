@@ -433,6 +433,15 @@ Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
 (baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.17.3 — PERBAIKAN "HANYA AKUN npb YANG BISA MASUK": login cadangan
+  lokal (patch data-21.dat — bila backend tak bisa memverifikasi akun,
+  doLogin jatuh ke loginCadangan lewat akun tertanam npb; chip "sesi
+  admin nonaktif"; savePassword jalur cadangan serupa) + jembatan
+  window.pj/post global (perbaikan tombol MASUK) + dgEkspor bawa sesi;
+  4 uji statis baru tests/frontend_scope.rs. Catatan rilis: patch sempat
+  didorong TANPA tag rilis sehingga dist tertinggal di 3.17.1 dan
+  aplikasi v3.17.2 menolak pembaruan — diterapkan + dirilis v3.17.3
+  (dist 3.17.3; 34 suite/229 uji hijau).
 - v3.17.1 — AUDIT menyeluruh pasca-blueprint: 225 uji + probe input
   jahat; celah NUL-byte fs/* ditutup (500 → 400); io_err InvalidInput/
   InvalidFilename → 400 (nama file terlalu panjang); 25 probe jadi
