@@ -31,13 +31,22 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v3.17.1">
+<meta name="npb-version" content="v3.17.3">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
 (function(){
   var q=null;try{q=new URLSearchParams(location.search).get("npb");}catch(e){}
-  if(!q)return;
+  if(!q){
+    /* v3.17.2 (perbaikan tombol MASUK): browser biasa (tanpa host) tidak
+       punya API lokal — jembatan pj/post GLOBAL tetap disediakan supaya
+       blok skrip lain (npbLogin, npbSumberModule) mendapat GALAT JELAS,
+       bukan ReferenceError diam-diam yang membuat tombol terasa mati. */
+    var eB=new Error("Fitur ini hanya tersedia di dalam aplikasi Bli (NPB NYELL) \u2014 buka lewat Bli.exe.");eB.name="NoHostError";
+    window.pj=function(){return Promise.reject(eB);};
+    window.post=function(){return Promise.reject(eB);};
+    return;
+  }
   var pp=q.split(":"),PORT=pp[0],TOKEN=pp[1],BASE="http://127.0.0.1:"+PORT;
   function mkErr(j,status){var e=new Error((j&&j.error)||("HTTP "+status));e.name=(j&&j.code)||"UnknownError";return e;}
   async function post(ep,body){
@@ -148,6 +157,17 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       return new NDir(r.root,[],r.name);
     }
   };
+  /* v3.17.2 (PERBAIKAN TOMBOL MASUK): pj/post selama ini hanya hidup di
+     dalam IIFE ini, padahal blok skrip LAIN memanggil keduanya langsung —
+     npbLogin: auth/login (tombol MASUK, ganti sandi), auth/logout;
+     npbSumberModule: backup/status, health, diagnostic, diagnostic/export.
+     Akibatnya sejak v3.8 (delegasi login ke backend) SETIAP klik MASUK
+     melempar ReferenceError "pj is not defined" di dalam promise — login
+     gagal TANPA pesan apa pun (ditemukan uji browser nyata; galat hanya
+     tercatat di error-log host sebagai [promise]). Keduanya kini diekspos
+     ke scope global; dijaga uji statis tests/frontend_scope.rs. */
+  window.pj=pj;
+  window.post=post;
   var lastLog=0;
   window.addEventListener("error",function(ev){var t=Date.now();if(t-lastLog<500)return;lastLog=t;window.__NPB.log("error",(ev.message||"")+" @"+(ev.filename||"")+":"+(ev.lineno||""));});
   window.addEventListener("unhandledrejection",function(ev){var t=Date.now();if(t-lastLog<500)return;lastLog=t;var r=ev.reason;window.__NPB.log("promise",(r&&(r.stack||r.message))||String(r));});
@@ -2345,7 +2365,13 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     if (!u) { doLock(); return; }
     chipName.textContent = u.n || u.u;
     chipRole.textContent = u.r === "admin" ? "Admin" : "Operator";
-    chipWarn.textContent = u.m ? "\u26a0 wajib ganti sandi" : "";
+    var warnTxt = u.m ? "\u26a0 wajib ganti sandi" : "";
+    /* v3.17.3: login cadangan lokal = TANPA sesi backend — admin diberi
+       tanda supaya jelas kenapa aksi host yang butuh sesi (pembaruan,
+       OTP, cache) ditolak; operator tidak perlu tanda (fitur proses tidak
+       butuh sesi backend). */
+    if (window.__npbLoginLokal && u.r === "admin") warnTxt = (warnTxt ? warnTxt + " \u00b7 " : "") + "\u26a0 sesi admin nonaktif";
+    chipWarn.textContent = warnTxt;
     btnUsers.style.display = u.r === "admin" ? "" : "none";
     /* v1.84: tombol PENGATURAN (OTP Telegram) hanya untuk admin DAN hanya
        di dalam aplikasi (butuh jembatan host) — operator tidak pernah
@@ -2405,9 +2431,17 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
          frontend DIHAPUS — hash lawas pun dihapus backend dari pengguna.json
          setelah migrasi Argon2id selesai. */
       window.__npbSesiBackend = "";
-      pj("auth/login", { username: u, password: p }).then(function (r) {
+      /* v3.17.2: panggilan dibungkus Promise.resolve().then(...) supaya
+         galat SINKRON (mis. jembatan pj belum termuat) menjadi penolakan
+         promise yang TERTANGKAP .catch di bawah — tombol MASUK tidak
+         pernah lagi gagal tanpa pesan (pelajaran bug v3.8: ReferenceError
+         lempar-sinkron lolos dari .catch dan login mati diam-diam). */
+      Promise.resolve().then(function () {
+        return pj("auth/login", { username: u, password: p });
+      }).then(function (r) {
         if (r && r.session) {
           window.__npbSesiBackend = r.session;
+          window.__npbLoginLokal = false;
           /* info pengguna untuk tampilan: rekaman daftar lokal (m = wajib
              ganti sandi dsb.); bila rekaman belum terbaca di daftar
              komputer ini (folder tersambung tapi sinkron tertunda) pakai
@@ -2420,11 +2454,42 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
           loginOk(rec);
           return;
         }
-        gagalLogin(u, null, synced);
+        loginCadangan(u, p, null, synced);
       }).catch(function (e) {
-        gagalLogin(u, e, synced);
+        loginCadangan(u, p, e, synced);
       });
     });
+  }
+  /* v3.17.3 (PERBAIKAN "HANYA AKUN npb YANG BISA MASUK"): LOGIN CADANGAN
+     LOKAL. Backend hanya mengenal akun dari FOLDER DATA yang DICATAT HOST
+     (dialog aplikasi / tombol SIMPAN PERMANEN) + akun tertanam. Folder yang
+     tersambung lewat pemilih WebView2 (jalan UTAMA tombol PILIH FOLDER
+     DATA) hanya terlihat frontend — host tidak pernah diberi tahu — jadi
+     sejak v3.8 (delegasi verifikasi sandi ke backend) akun folder begitu
+     TIDAK DAPAT diverifikasi backend sama sekali: hanya akun tertanam
+     (npb) yang bisa masuk. Verifikasi lokal lawas (pra-v3.8) kini menjadi
+     CADANGAN: bila backend menolak / tak terjangkau DAN rekaman akun
+     terbaca di daftar lokal (folder tersambung / tersimpan komputer ini)
+     dengan hash sah, sandi diperiksa lokal (rantai sha256 yang sama) dan
+     login diterima TANPA sesi backend — perilaku setara v2.99: aksi host
+     yang butuh sesi admin ditolak dengan pesan AdminOnly yang jelas.
+     Kunci rate-limit backend ("Terlalu banyak...") DIHORMATI, tidak
+     dicoba lokal. Akun yang hashnya sudah dihapus backend (migrasi
+     Argon2id pada folder yang tercatat host) otomatis tidak memakai jalur
+     ini — hash kosong tidak akan pernah cocok. */
+  function loginCadangan(u, p, e, synced) {
+    var pesanAwal = (e && e.message) ? e.message : "";
+    if (pesanAwal.indexOf("Terlalu banyak") === 0) { gagalLogin(u, e, synced); return; }
+    var user = null;
+    try { user = findUser(u); } catch (eF) { user = null; }
+    if (user && user.s && user.h && String(hashPw(user.s, p)) === String(user.h)) {
+      audit("info", "LOGIN cadangan lokal: " + user.u + " (" + user.r + ") \u2014 backend tidak mengenal akun ini (folder data tidak tercatat di host / tidak terbaca backend)");
+      window.__npbSesiBackend = "";
+      window.__npbLoginLokal = true; /* penanda sesi terbatas (chip admin) */
+      loginOk(user);
+      return;
+    }
+    gagalLogin(u, e, synced);
   }
   /* v3.8 (T12): cabang gagal login dikelola backend (pesannya sudah ramah
      pengguna — dipakai apa adanya). */
@@ -2459,6 +2524,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
        otomatis oleh pj — logout idempoten). */
     try { pj("auth/logout", {}).catch(function () {}); } catch (e) {}
     window.__npbSesiBackend = "";
+    window.__npbLoginLokal = false; /* v3.17.3: reset penanda sesi terbatas */
     clearSess();
     doLock();
   }
@@ -2589,11 +2655,13 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
        lawas di pengguna.json sudah dihapus backend setelah migrasi
        Argon2id, jadi frontend tidak lagi punya alat memeriksanya sendiri
        (verifikasi sha256 lokal dihapus bersama T12). */
-    pj("auth/login", { username: me.u, password: o }).then(function (r) {
-      if (!r || !r.session) {
-        showErr("npbPErr", "Kata sandi saat ini salah.");
-        return;
-      }
+    /* v3.17.2: dibungkus supaya galat sinkron jembatan pun tertangkap
+       .catch (pola yang sama dengan doLogin — lihat catatan di sana). */
+    /* v3.17.3: CADANGAN LOKAL — akun yang tidak dikenal backend (folder
+       data tidak tercatat di host, lihat loginCadangan) tetap bisa
+       mengganti sandi: sandi LAMA diverifikasi terhadap rekaman lokal
+       dengan rantai sha256 yang sama. Kunci rate-limit backend dihormati. */
+    function lanjutGantiSandi() {
       var x = ensureLocalUser(me); /* v1.9: sandi baru disimpan di folder akun komputer ini */
       x.s = makeSalt(); x.h = hashPw(x.s, n); x.m = 0; x.d = stampAfter(x.d); /* v1.11: tanggal ubah ikut tercatat */
       state.rev++;
@@ -2613,8 +2681,26 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
           }).catch(function () {});
         } catch (eSP) {}
       });
-    }).catch(function (e) {
+    }
+    function sandiLamaDitolak(e) {
+      var pesan = (e && e.message) ? e.message : "";
+      if (pesan.indexOf("Terlalu banyak") === 0) { showErr("npbPErr", pesan); return; }
+      var cu = null;
+      try { cu = findUser(me.u); } catch (eF) { cu = null; }
+      if (cu && cu.s && cu.h && String(hashPw(cu.s, o)) === String(cu.h)) {
+        audit("info", "SANDI ganti (cadangan lokal): " + cu.u + " \u2014 sandi lama diverifikasi lokal (backend tidak mengenal akun ini)");
+        lanjutGantiSandi();
+        return;
+      }
       showErr("npbPErr", (e && e.message) ? e.message : "Kata sandi saat ini salah.");
+    }
+    Promise.resolve().then(function () {
+      return pj("auth/login", { username: me.u, password: o });
+    }).then(function (r) {
+      if (!r || !r.session) { sandiLamaDitolak(null); return; }
+      lanjutGantiSandi();
+    }).catch(function (e) {
+      sandiLamaDitolak(e);
     });
   }
   function alertCp(msg) { try { alert(msg); } catch (e) {} }
@@ -11778,7 +11864,11 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   async function dgEkspor() {
     var el = $("dgStatus");
     try {
-      var rep = await post("diagnostic/export", {});
+      /* v3.17.2: token SESI BACKEND wajib ikut dikirim — post() jembatan
+         tidak menyuntikkannya otomatis (hanya pj() yang menyuntik), padahal
+         /api/diagnostic/export berstatus admin; tanpa ini admin pun selalu
+         dijawab 403 AdminOnly. */
+      var rep = await post("diagnostic/export", { session: window.__npbSesiBackend || "" });
       if (rep.status === 403) {
         if (el) el.textContent = "Unduh laporan HANYA untuk ADMIN \u2014 masuk sebagai admin lalu ulangi.";
         return;
@@ -11793,6 +11883,12 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
       if (el) el.textContent = "Laporan diagnostik terunduh (rahasia sudah disaring otomatis).";
     } catch (e) {
+      /* v3.17.2: post() jembatan melempar galat (bukan balasan) saat
+         non-ok — tangkap kode AdminOnly untuk pesan admin yang jelas. */
+      if (e && e.name === "AdminOnly") {
+        if (el) el.textContent = "Unduh laporan HANYA untuk ADMIN \u2014 masuk sebagai admin lalu ulangi.";
+        return;
+      }
       if (el) el.textContent = "Gagal mengunduh laporan (" + errMsg(e) + ").";
     }
   }
