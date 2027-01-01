@@ -1,0 +1,219 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v3.25
+[LAMA]
+366
+pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta name="npb-version" content="v3.24">
+<script id="npbNative">
+/* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
+   Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
+[BARU]
+366
+pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta name="npb-version" content="v3.25">
+<script id="npbNative">
+/* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
+   Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+deteksi: warna teks sekunder #888/#777 -> #9fb4d1 (kaca gelap)
+[LAMA]
+1413
+    var judul=merah?"⚠ APLIKASI PENDUKUNG WAJIB TIDAK LENGKAP":(kuning?"⚠ APLIKASI PENDUKUNG BELUM LENGKAP":"✓ APLIKASI PENDUKUNG LENGKAP");
+    if(sedangBerjalan)judul="⚙ MEMASANG APLIKASI PENDUKUNG… (ikuti jendela penginstal yang terbuka)";
+    var warna=sedangBerjalan?"#1f3b63":(merah?"#a33":(kuning?"#a80":"#2a8"));
+    var h="<div style='font:600 12px system-ui;color:#888;margin:0 0 6px'>Deteksi "+(d.baru?"baru saja dijalankan":"dari simpanan komputer ini")+" — "+esc(d.waktu||"")+" · aplikasi v"+esc(String(d.versiApp||"").replace(/^v/,""))+"</div>";
+    h+="<div style='max-height:42vh;overflow:auto'>";
+    d.alat.forEach(function(a){
+      var ip=infoPasang(a.id);
+      var ikon=ip?"⚙":(a.ada?"✓":"✗"),warn=ip?"#1f3b63":(a.ada?"#2a8":"#a33");
+      var statusTeks=ip?ip.teks:esc(a.ada?(a.versi||"terpasang"):"TIDAK terpasang");
+      h+="<div style='margin:3px 0'><b style='color:"+warn+"'>"+ikon+"</b> <b>"+esc(a.nama)+"</b> — "+statusTeks+(a.wajib?" <span style='color:#a33;font-weight:700'>(WAJIB)</span>":"")+"</div>";
+      if(!a.ada&&!ip)h+="<div style='font:11px system-ui;color:#777;margin:0 0 4px 18px;line-height:1.45'>"+esc(a.keterangan||"")+"</div>";
+      /* v1.99: tombol PASANG SEKARANG untuk SETIAP alat yang kurang
+         (dulu hanya "COBA PASANG LAGI" muncul bila ada upaya GAGAL pada
+         sesi ini — alat yang kurang dari simpanan komputer tidak punya
+[BARU]
+1419
+    var judul=merah?"⚠ APLIKASI PENDUKUNG WAJIB TIDAK LENGKAP":(kuning?"⚠ APLIKASI PENDUKUNG BELUM LENGKAP":"✓ APLIKASI PENDUKUNG LENGKAP");
+    if(sedangBerjalan)judul="⚙ MEMASANG APLIKASI PENDUKUNG… (ikuti jendela penginstal yang terbuka)";
+    var warna=sedangBerjalan?"#1f3b63":(merah?"#a33":(kuning?"#a80":"#2a8"));
+    var h="<div style='font:600 12px system-ui;color:#9fb4d1;margin:0 0 6px'>Deteksi "+(d.baru?"baru saja dijalankan":"dari simpanan komputer ini")+" — "+esc(d.waktu||"")+" · aplikasi v"+esc(String(d.versiApp||"").replace(/^v/,""))+"</div>";
+    h+="<div style='max-height:42vh;overflow:auto'>";
+    d.alat.forEach(function(a){
+      var ip=infoPasang(a.id);
+      var ikon=ip?"⚙":(a.ada?"✓":"✗"),warn=ip?"#1f3b63":(a.ada?"#2a8":"#a33");
+      var statusTeks=ip?ip.teks:esc(a.ada?(a.versi||"terpasang"):"TIDAK terpasang");
+      h+="<div style='margin:3px 0'><b style='color:"+warn+"'>"+ikon+"</b> <b>"+esc(a.nama)+"</b> — "+statusTeks+(a.wajib?" <span style='color:#a33;font-weight:700'>(WAJIB)</span>":"")+"</div>";
+      if(!a.ada&&!ip)h+="<div style='font:11px system-ui;color:#9fb4d1;margin:0 0 4px 18px;line-height:1.45'>"+esc(a.keterangan||"")+"</div>";
+      /* v1.99: tombol PASANG SEKARANG untuk SETIAP alat yang kurang
+         (dulu hanya "COBA PASANG LAGI" muncul bila ada upaya GAGAL pada
+         sesi ini — alat yang kurang dari simpanan komputer tidak punya
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+deteksi: cssText kotak + tombol TUTUP/CEK ULANG kaca + teks #999 -> #9fb4d1
+[LAMA]
+2336
+      if(ip&&ip.warna==="#a33")h+="<div style='margin:2px 0 6px 18px'><button data-pasang='"+esc(a.id)+"' style='font:600 11px system-ui;border:0;background:#a33;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer'>COBA PASANG LAGI</button></div>";
+    });
+    h+="</div>";
+    h+="<div style='font:11px system-ui;color:#999;margin-top:6px;line-height:1.4'>Hasil deteksi TERSIMPAN di komputer ini — notifikasi hanya muncul SEKALI untuk alat yang BARU terdeteksi kurang (riwayat tersimpan &amp; dibawa lintas pembaruan aplikasi — tidak muncul terus setiap update)."+(d.pasangOtomatis?" Alat yang kurang dipasang lewat PENGINSTAL RESMINYA: otomatis senyap dulu; bila butuh hak admin, jendela persetujuan Administrator + jendela penginstal standar dibuka (klik YA lalu ikuti sampai selesai) — tombol PASANG SEKARANG membukanya langsung; rustup tampil di jendela cmd seperti install biasa. Upaya yang gagal diulang otomatis dengan jeda makin panjang.":" Pemasangan otomatis hanya berjalan di Windows.")+"</div>";
+    var box=document.createElement("div");
+    box.id="npbDeteksiBox";
+    /* v1.86: kiri-bawah + z-index di atas gerbang login (#npbGate 999999) dan
+       modal (999995/999990) agar notifikasi TERLIHAT & BISA DIKLIK sejak
+       halaman login; kiri-bawah agar tidak menutup tombol TES FOLDER kanan-bawah
+       (npbTesBtn/npbTesBox z-index 1000000). */
+    box.style.cssText="position:fixed;bottom:14px;left:14px;z-index:1000001;background:#fff;color:#111;border-radius:12px;padding:14px 16px;width:min(440px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.45);font:13px system-ui,sans-serif";
+    box.innerHTML="<div style='font-weight:700;font-size:14px;color:"+warna+";margin-bottom:6px'>"+judul+"</div>"+h+
+      "<div style='text-align:right;margin-top:8px'><button id='npbDetTutup' style='font:600 12px system-ui;border:1px solid #bbb;background:#fff;color:#333;border-radius:7px;padding:6px 12px;cursor:pointer'>TUTUP</button> <button id='npbDetUlang' style='font:600 12px system-ui;border:0;background:#1f3b63;color:#fff;border-radius:7px;padding:6px 12px;cursor:pointer'>CEK ULANG</button></div>";
+    document.body.appendChild(box);
+    box.querySelector("#npbDetTutup").onclick=tutup;
+    box.querySelector("#npbDetUlang").onclick=function(){this.disabled=true;this.textContent="MEMERIKSA...";cek(true);};
+[BARU]
+2670
+      if(ip&&ip.warna==="#a33")h+="<div style='margin:2px 0 6px 18px'><button data-pasang='"+esc(a.id)+"' style='font:600 11px system-ui;border:0;background:#a33;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer'>COBA PASANG LAGI</button></div>";
+    });
+    h+="</div>";
+    h+="<div style='font:11px system-ui;color:#9fb4d1;margin-top:6px;line-height:1.4'>Hasil deteksi TERSIMPAN di komputer ini — notifikasi hanya muncul SEKALI untuk alat yang BARU terdeteksi kurang (riwayat tersimpan &amp; dibawa lintas pembaruan aplikasi — tidak muncul terus setiap update)."+(d.pasangOtomatis?" Alat yang kurang dipasang lewat PENGINSTAL RESMINYA: otomatis senyap dulu; bila butuh hak admin, jendela persetujuan Administrator + jendela penginstal standar dibuka (klik YA lalu ikuti sampai selesai) — tombol PASANG SEKARANG membukanya langsung; rustup tampil di jendela cmd seperti install biasa. Upaya yang gagal diulang otomatis dengan jeda makin panjang.":" Pemasangan otomatis hanya berjalan di Windows.")+"</div>";
+    var box=document.createElement("div");
+    box.id="npbDeteksiBox";
+    /* v1.86: kiri-bawah + z-index di atas gerbang login (#npbGate 999999) dan
+       modal (999995/999990) agar notifikasi TERLIHAT & BISA DIKLIK sejak
+       halaman login; kiri-bawah agar tidak menutup tombol TES FOLDER kanan-bawah
+       (npbTesBtn/npbTesBox z-index 1000000). */
+    box.style.cssText="position:fixed;bottom:14px;left:14px;z-index:1000001;background:linear-gradient(165deg,rgba(255,255,255,.09),rgba(255,255,255,.02)),rgba(13,26,44,.62);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);color:#eaf2fc;border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:14px 16px;width:min(440px,92vw);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 14px 44px rgba(0,0,0,.5);font:13px system-ui,sans-serif";
+    box.innerHTML="<div style='font-weight:700;font-size:14px;color:"+warna+";margin-bottom:6px'>"+judul+"</div>"+h+
+      "<div style='text-align:right;margin-top:8px'><button id='npbDetTutup' style='font:600 12px system-ui;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.10);color:#eaf2fc;border-radius:7px;padding:6px 12px;cursor:pointer'>TUTUP</button> <button id='npbDetUlang' style='font:600 12px system-ui;border:1px solid rgba(255,255,255,.18);background:rgba(59,130,200,.45);color:#fff;border-radius:7px;padding:6px 12px;cursor:pointer'>CEK ULANG</button></div>";
+    document.body.appendChild(box);
+    box.querySelector("#npbDetTutup").onclick=tutup;
+    box.querySelector("#npbDetUlang").onclick=function(){this.disabled=true;this.textContent="MEMERIKSA...";cek(true);};
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+baris kosong pemisah blok style (sisa pemindahan npbGlass)
+[LAMA]
+4116
+:root{--bg:#091321;--card:#14243a;--panel:#0c192a;--line:#29415e;--muted:#9eb0c7;--cyan:#55d5ce;--blue:#59aaff;--green:#54d6a0;--red:#ff8585}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eaf2fc;font:14px Arial,sans-serif}.container{max-width:1180px;margin:auto;padding:22px 15px}.header{display:flex;align-items:center;gap:12px;margin-bottom:22px}.logo{display:block;height:38px;width:auto;background:none;padding:0;border-radius:0}h1{font-size:29px;margin:5px 0}h2{font-size:19px;margin:0 0 12px}.muted{color:var(--muted);font-size:13px;line-height:1.5}.tabs{display:flex;gap:8px;margin:18px 0}.tab,button{border:0;border-radius:10px;padding:12px 16px;font-weight:bold;cursor:pointer}.tab{background:#263d5a;color:white}.tab.active,.primary{background:linear-gradient(135deg,var(--blue),var(--cyan));color:#071321}.secondary{background:#263d5a;color:white}.danger{background:#713744;color:white}button:disabled{opacity:.4;cursor:not-allowed}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}.uploads{display:grid;grid-template-columns:1fr 1fr;gap:15px}.drop{display:block;background:var(--panel);border:2px dashed #456481;border-radius:12px;padding:25px 12px;text-align:center;cursor:pointer}.drop input{display:none}.filename{color:var(--cyan);font-size:12px;margin-top:8px;overflow-wrap:anywhere}.rules{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0;align-items:center}.rule{background:#1b304b;padding:9px 12px;border-radius:9px;font-size:13px}.rule b{color:var(--cyan)}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.percentStats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.percentCard{background:#0d1a2c;border:1px solid var(--line);padding:15px;border-radius:12px}.percentCard strong{display:block;font-size:30px;margin:5px 0}.percentCard span{color:var(--muted);font-size:12px}.percentTrack{height:9px;background:#263d5a;border-radius:20px;overflow:hidden;margin-top:10px}.percentTrack>div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--cyan));border-radius:20px;transition:width .3s}.stat{background:#0d1a2c;border:1px solid var(--line);padding:14px;border-radius:12px}.stat strong{display:block;font-size:25px}.stat span{color:var(--muted);font-size:12px}.cyan{color:var(--cyan)}.red{color:var(--red)}.green{color:var(--green)}.status{color:var(--muted);font-size:13px;margin:14px 0;white-space:pre-wrap}.tablewrap{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:10px;margin-top:12px}table{border-collapse:collapse;width:100%;min-width:650px;font-size:13px}th,td{padding:10px;border-bottom:1px solid var(--line);text-align:left}th{background:#1b304b;position:sticky;top:0}input[type=search]{width:100%;background:var(--panel);border:1px solid #456481;border-radius:10px;padding:12px;color:white;margin:10px 0}.hidden{display:none!important}.actions{display:flex;flex-wrap:wrap;gap:6px}.pill{display:inline-block;background:#1b304b;padding:5px 8px;border-radius:7px;color:var(--cyan);font-size:12px}.note{border-left:3px solid var(--cyan);padding:9px 12px;background:#0d1a2c;color:var(--muted);font-size:12px;margin-top:12px}.progress{height:7px;background:#263d5a;border-radius:10px;overflow:hidden;margin-top:10px}.progress>div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--cyan));transition:width .2s}.section{margin-top:15px}.dateInput,.dateSelect{background:var(--panel);color:white;border:1px solid #456481;border-radius:10px;padding:10px;font-family:Arial}select.dateSelect{max-width:250px}input[type=date]{color-scheme:dark}.small{font-size:12px;color:var(--muted)}@media(max-width:700px){.uploads{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.percentStats{grid-template-columns:1fr}h1{font-size:24px}.container{padding:15px 11px}.tabs{flex-wrap:wrap}}
+</style>
+<style>
+/* ====== FITUR CONVERT: LINE00 + PERUBAHAN MINOR/KDSB/FRAC (FINAL 10) ====== */
+.cpPanel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+[BARU]
+4117
+:root{--bg:#091321;--card:#14243a;--panel:#0c192a;--line:#29415e;--muted:#9eb0c7;--cyan:#55d5ce;--blue:#59aaff;--green:#54d6a0;--red:#ff8585}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eaf2fc;font:14px Arial,sans-serif}.container{max-width:1180px;margin:auto;padding:22px 15px}.header{display:flex;align-items:center;gap:12px;margin-bottom:22px}.logo{display:block;height:38px;width:auto;background:none;padding:0;border-radius:0}h1{font-size:29px;margin:5px 0}h2{font-size:19px;margin:0 0 12px}.muted{color:var(--muted);font-size:13px;line-height:1.5}.tabs{display:flex;gap:8px;margin:18px 0}.tab,button{border:0;border-radius:10px;padding:12px 16px;font-weight:bold;cursor:pointer}.tab{background:#263d5a;color:white}.tab.active,.primary{background:linear-gradient(135deg,var(--blue),var(--cyan));color:#071321}.secondary{background:#263d5a;color:white}.danger{background:#713744;color:white}button:disabled{opacity:.4;cursor:not-allowed}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}.uploads{display:grid;grid-template-columns:1fr 1fr;gap:15px}.drop{display:block;background:var(--panel);border:2px dashed #456481;border-radius:12px;padding:25px 12px;text-align:center;cursor:pointer}.drop input{display:none}.filename{color:var(--cyan);font-size:12px;margin-top:8px;overflow-wrap:anywhere}.rules{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0;align-items:center}.rule{background:#1b304b;padding:9px 12px;border-radius:9px;font-size:13px}.rule b{color:var(--cyan)}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.percentStats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.percentCard{background:#0d1a2c;border:1px solid var(--line);padding:15px;border-radius:12px}.percentCard strong{display:block;font-size:30px;margin:5px 0}.percentCard span{color:var(--muted);font-size:12px}.percentTrack{height:9px;background:#263d5a;border-radius:20px;overflow:hidden;margin-top:10px}.percentTrack>div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--cyan));border-radius:20px;transition:width .3s}.stat{background:#0d1a2c;border:1px solid var(--line);padding:14px;border-radius:12px}.stat strong{display:block;font-size:25px}.stat span{color:var(--muted);font-size:12px}.cyan{color:var(--cyan)}.red{color:var(--red)}.green{color:var(--green)}.status{color:var(--muted);font-size:13px;margin:14px 0;white-space:pre-wrap}.tablewrap{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:10px;margin-top:12px}table{border-collapse:collapse;width:100%;min-width:650px;font-size:13px}th,td{padding:10px;border-bottom:1px solid var(--line);text-align:left}th{background:#1b304b;position:sticky;top:0}input[type=search]{width:100%;background:var(--panel);border:1px solid #456481;border-radius:10px;padding:12px;color:white;margin:10px 0}.hidden{display:none!important}.actions{display:flex;flex-wrap:wrap;gap:6px}.pill{display:inline-block;background:#1b304b;padding:5px 8px;border-radius:7px;color:var(--cyan);font-size:12px}.note{border-left:3px solid var(--cyan);padding:9px 12px;background:#0d1a2c;color:var(--muted);font-size:12px;margin-top:12px}.progress{height:7px;background:#263d5a;border-radius:10px;overflow:hidden;margin-top:10px}.progress>div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--cyan));transition:width .2s}.section{margin-top:15px}.dateInput,.dateSelect{background:var(--panel);color:white;border:1px solid #456481;border-radius:10px;padding:10px;font-family:Arial}select.dateSelect{max-width:250px}input[type=date]{color-scheme:dark}.small{font-size:12px;color:var(--muted)}@media(max-width:700px){.uploads{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.percentStats{grid-template-columns:1fr}h1{font-size:24px}.container{padding:15px 11px}.tabs{flex-wrap:wrap}}
+</style>
+
+<style>
+/* ====== FITUR CONVERT: LINE00 + PERUBAHAN MINOR/KDSB/FRAC (FINAL 10) ====== */
+.cpPanel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+blok npbGlass: liquid glass semua bilah + salin teks hanya PBRO
+[LAMA]
+224
+/* ---- hormati preferensi gerak minim ---- */
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+
+</head>
+<body>
+[BARU]
+6953
+/* ---- hormati preferensi gerak minim ---- */
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+<style id="npbGlass">
+/* ====== v3.25 LIQUID GLASS (gaya iPhone) — semua bilah pada kotak + SALIN TEKS ======
+   Permintaan pemilik 2027-01-02: ubah semua bilah-bilah pada kotak menjadi
+   liquid glass seperti di iPhone, dan isi teksnya bisa disalin — khusus
+   kolom yang bisa disalin HANYA fitur PBRO.
+   - Kaca cair: latar tembus pandang + backdrop-filter blur/saturate + tepi
+     terang + kilau specular atas (mengikuti bahasa desain Liquid Glass
+     iOS 26; WebView2/Chromium mendukung backdrop-filter penuh).
+   - Salin teks: seleksi teks dimatikan di seluruh aplikasi, diaktifkan
+     HANYA pada #pbroResults (Hasil 1 PBRO + Hasil 2 FT PROMOSI + Tabel
+     Pencarian Hasil) — nilai bisa diseleksi lalu disalin (Ctrl+C). */
+body{background:radial-gradient(1100px 620px at 82% -8%,rgba(85,213,206,.34),transparent 62%),radial-gradient(950px 580px at -10% 106%,rgba(89,170,255,.36),transparent 58%),radial-gradient(840px 540px at 50% 58%,rgba(126,106,255,.28),transparent 62%),radial-gradient(700px 440px at 12% 30%,rgba(42,178,168,.24),transparent 60%),radial-gradient(560px 360px at 96% 62%,rgba(255,106,180,.14),transparent 58%),var(--bg);background-attachment:fixed}
+.card{background:linear-gradient(165deg,rgba(255,255,255,.09),rgba(255,255,255,.02) 55%,rgba(255,255,255,.05)),rgba(9,20,36,.20);backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);border:1px solid rgba(255,255,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(255,255,255,.05),0 18px 50px rgba(2,8,18,.50);border-radius:20px}
+/* bilah-bilah pada kotak: kartu statistik, pil, aturan, catatan, status, drop, tabel, isian
+   — material KACA PUTIH TIPIS ala iOS (tanpa latar gelap): warna wallpaper tembus
+   lewat backdrop-filter, kilau specular di tepi atas */
+.stat,.percentCard,.rule,.pill,.note,.status,.drop,.tablewrap,input[type=search],.dateInput,.dateSelect,.cpPanel,.cpStat,.cpLog,.cpLogWrap{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.045) 24%,rgba(255,255,255,.015) 48%,rgba(255,255,255,.055));backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);border:1px solid rgba(255,255,255,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.40),inset 0 -1px 0 rgba(0,0,0,.12),0 8px 22px rgba(2,8,18,.30)}
+/* bayangan tipis di teks bilah supaya tetap tajam di atas kaca */
+.stat strong,.percentCard strong{text-shadow:0 1px 3px rgba(2,8,18,.50)}
+.stat span,.percentCard span{text-shadow:0 1px 2px rgba(2,8,18,.45)}
+.stat,.percentCard{border-radius:15px}
+.pill{border-radius:10px}
+.rule{border-radius:11px}
+.note{border-radius:12px;border-left:3px solid var(--cyan)}
+.status{border-radius:11px}
+.drop{border:2px dashed rgba(255,255,255,.30);border-radius:14px}
+.tablewrap{border-radius:13px}
+th{background:rgba(35,58,88,.62);backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px)}
+/* tombol & tab ikut berbahan kaca (kecuali primary/aktif yang tetap gradien warna) */
+.tab,.secondary{background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(20,36,58,.45);backdrop-filter:blur(12px) saturate(150%);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.17),0 6px 16px rgba(2,8,18,.28)}
+.danger{background:linear-gradient(160deg,rgba(255,133,133,.20),rgba(255,133,133,.06)),rgba(64,24,32,.46);backdrop-filter:blur(12px) saturate(150%);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,133,133,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 16px rgba(2,8,18,.28)}
+.tab.active,.primary{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(59,170,255,.25)}
+/* kartu login & modal juga berbahan kaca (menimpa latar lama yang nyaris solid) */
+body #npbGate .npbCard,body #npbGate .npbSide,.npbModal .npbMCard{background:linear-gradient(165deg,rgba(255,255,255,.075),rgba(255,255,255,.015) 55%,rgba(255,255,255,.05)),rgba(16,30,50,.55)!important;backdrop-filter:blur(22px) saturate(165%);-webkit-backdrop-filter:blur(22px) saturate(165%);border:1px solid rgba(255,255,255,.15)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.17),0 18px 50px rgba(2,8,18,.50)}
+/* jalur progres kaca bening */
+.progress,.percentTrack{background:rgba(255,255,255,.10);box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
+/* kartu fitur di MENU UTAMA ikut berbahan kaca */
+.npbFeat{background:linear-gradient(160deg,rgba(255,255,255,.085),rgba(255,255,255,.02)),rgba(12,25,42,.42);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);border:1px solid rgba(255,255,255,.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 22px rgba(2,8,18,.30)}
+.npbFeat:hover{border-color:rgba(85,213,206,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 26px rgba(2,8,18,.38)}
+/* chip akun kanan-atas: kaca berwarna (hijau/biru/biru gelap/merah) */
+#npbChip .bSet,#npbChip .bUser,#npbChip .bPw,#npbChip .bOut{backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 4px 12px rgba(2,8,18,.26)}
+#npbChip .bSet{background:rgba(22,82,63,.55)}
+#npbChip .bUser{background:rgba(43,90,143,.55)}
+#npbChip .bPw{background:rgba(29,50,82,.60)}
+#npbChip .bOut{background:rgba(90,36,48,.55)}
+/* kontras teks sekunder di chip akun */
+#npbChip .npbName{color:#eaf2fc}
+#npbChip .npbRole{color:#bcd7f5}
+.drop{border:2px dashed rgba(255,255,255,.38)}
+/* kontras label sekunder pada bilah kaca */
+.stat span,.percentCard span,.pill{color:#bcd2ec}
+.stat span,.percentCard span{font-weight:bold;letter-spacing:.2px}
+/* tombol kecil TES FOLDER (pojok kanan-bawah) ikut berbahan kaca */
+#npbTesBtn{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.04));backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 6px 16px rgba(2,8,18,.30)}
+/* sentuhan hidup ala iOS: bilah terangkat halus saat disentuh kursor */
+.stat,.percentCard,.pill,.rule,.note{transition:transform .16s ease,filter .16s ease,box-shadow .16s ease}
+.stat:hover,.percentCard:hover{transform:translateY(-1px);filter:brightness(1.07)}
+/* SALIN TEKS — HANYA fitur PBRO (permintaan pemilik): seleksi dimatikan
+   di seluruh aplikasi, hidup hanya di area hasil PBRO. */
+body{-webkit-user-select:none;user-select:none}
+input,textarea,select{-webkit-user-select:text;user-select:text}
+#pbroResults{-webkit-user-select:text;user-select:text}
+#pbroResults .stat,#pbroResults .pill,#pbroResults .note,#pbroResults .status,#pbroResults th,#pbroResults td,#pbroResults h2{cursor:text}
+</style>
+
+</head>
+<body>
+[AKHIR]
+[JALUR]
+Cargo.lock
+[LABEL]
+Cargo.lock: versi bli 3.24.0 -> 3.25.0
+[LAMA]
+31
+name = "bli"
+version = "3.24.0"[BARU]
+31
+name = "bli"
+version = "3.25.0"[AKHIR]
