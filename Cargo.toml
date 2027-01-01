@@ -1,5 +1,14 @@
 [package]
 name = "bli"
+# v3.25 (LIQUID GLASS + SALIN PBRO — permintaan pemilik 2027-01-02):
+# semua bilah pada kotak (kartu statistik .stat/.percentCard, pil, aturan,
+# catatan, status, drop, tabel, isian, panel) memakai bahasa desain
+# Liquid Glass iOS: latar tembus + backdrop-filter blur/saturate + tepi
+# terang + kilau specular; tombol/tab/progress ikut berbahan kaca.
+# Seleksi teks dimatikan di seluruh aplikasi dan diaktifkan HANYA di
+# #pbroResults (Hasil 1 PBRO + Hasil 2 FT PROMOSI + Tabel Pencarian)
+# — nilai bisa diseleksi lalu disalin. Dijaga uji statis
+# tests/frontend_scope.rs (uji_liquid_glass_dan_salin_pbro).
 # v3.17.3 (PERBAIKAN "HANYA AKUN npb YANG BISA MASUK"): login cadangan
 # lokal. Backend (satu-satunya verifikator sandi sejak v3.8) hanya
 # mengenal akun dari FOLDER DATA yang DICATAT HOST (dialog aplikasi /
@@ -99,7 +108,7 @@ name = "bli"
 # v3.21: laporan ITB gross terformat, depo DRY, LOKASI urut A-Z;
 # v3.20: deteksi TRNH bulanan; v3.19: sumber TRNH1 awalan TRNH; v3.18:
 # tes otomatis harian + laporan Telegram.)
-version = "3.24.0"
+version = "3.25.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

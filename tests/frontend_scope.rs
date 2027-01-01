@@ -26,6 +26,11 @@
 //      WebView2 tidak terlihat host, jadi verifikasi lokal pra-v3.8 wajib
 //      tetap ada sebagai cadangan (tanpa sesi backend, rate-limit
 //      dihormati); ganti sandi punya cadangan setara.
+//   E. (v3.25) LIQUID GLASS + SALIN TEKS HANYA PBRO: blok <style
+//      id="npbGlass"> wajib ada dan memuat (1) gaya kaca backdrop-filter
+//      untuk bilah-bilah pada kotak, (2) user-select:none global, (3)
+//      user-select:text HANYA untuk #pbroResults — seleksi teks di luar
+//      PBRO tidak boleh diaktifkan kembali.
 //
 // Uji ini sengaja TIDAK mencoba mem-parse JavaScript sepenuhnya — ia
 // hanya mematok pola spesifik yang dipakai kode nyata (panggilan
@@ -274,4 +279,67 @@ fn uji_login_cadangan_lokal() {
         login.isi.contains("__npbLoginLokal && u.r === \"admin\""),
         "doUnlock wajib menandai admin login-cadangan (sesi admin nonaktif) supaya jelas kenapa aksi host ditolak"
     );
+}
+
+/// v3.25 (permintaan pemilik 2027-01-02) — LIQUID GLASS + SALIN TEKS
+/// HANYA PBRO. Menjaga tiga invariant desain:
+/// (1) blok <style id="npbGlass"> ada dan membawa gaya kaca
+///     (backdrop-filter) untuk bilah-bilah pada kotak (.stat dsb.);
+/// (2) seleksi teks dimatikan global (body user-select:none);
+/// (3) seleksi teks diaktifkan HANYA untuk #pbroResults — tidak ada
+///     selektor user-select:text lain di luar input/kontrol formulir.
+#[test]
+fn uji_liquid_glass_dan_salin_pbro() {
+    // blok gaya kaca harus ada sebagai blok <style> tersendiri
+    let glass = HTML
+        .split("<style id=\"npbGlass\">")
+        .nth(1)
+        .and_then(|s| s.split("</style>").next())
+        .expect("blok <style id=\"npbGlass\"> harus ada di INDEX_HTML (v3.25)");
+
+    // (1) kaca cair untuk bilah-bilah pada kotak
+    assert!(
+        glass.contains(".stat,.percentCard,.rule,.pill,.note,.status,.drop,.tablewrap"),
+        "bilah-bilah pada kotak (.stat/.percentCard/.rule/.pill/.note/.status/.drop/.tablewrap) wajib memakai gaya kaca liquid glass"
+    );
+    assert!(
+        glass.contains("backdrop-filter:blur(20px) saturate(160%)"),
+        "gaya kaca memakai backdrop-filter blur+saturate (Liquid Glass iOS)"
+    );
+    assert!(
+        glass.contains(".card{background:linear-gradient(165deg,rgba(255,255,255,.09)"),
+        "kotak utama (.card) ikut berbahan kaca dengan kilau gradasi"
+    );
+
+    // (2) seleksi teks dimatikan global
+    assert!(
+        glass.contains("body{-webkit-user-select:none;user-select:none}"),
+        "seleksi teks dimatikan di seluruh aplikasi (kaca + anti salin) — hanya PBRO boleh menyalin"
+    );
+
+    // (3) user-select:text HANYA untuk kontrol formulir + #pbroResults
+    let seleksi_text: Vec<&str> = glass
+        .lines()
+        .filter(|l| l.contains("user-select:text"))
+        .collect();
+    for l in &seleksi_text {
+        assert!(
+            l.contains("input,textarea,select") || l.contains("#pbroResults"),
+            "user-select:text hanya boleh untuk kontrol formulir (input,textarea,select) dan #pbroResults — baris melanggar: {}",
+            l.trim()
+        );
+    }
+    assert!(
+        glass.contains("#pbroResults{-webkit-user-select:text;user-select:text}"),
+        "area hasil PBRO (#pbroResults: Hasil 1 PBRO + Hasil 2 FT + Tabel Pencarian) wajib bisa menyalin teks"
+    );
+
+    // elemen hasil PBRO tetap ada di markup (jangkar ID tidak boleh hilang)
+    for id in ["pTotalQty", "pStoreCount", "ftQty", "searchUnifiedBody"] {
+        assert!(
+            HTML.contains(&format!("id=\"{}\"", id)),
+            "elemen hasil PBRO #{} harus tetap ada (nilai yang bisa disalin)",
+            id
+        );
+    }
 }
