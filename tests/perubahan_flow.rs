@@ -382,6 +382,21 @@ fn uji_perubahan_sumber_dari_folder_v323() {
         &format!("log sumber nyasar: {}", t2),
     );
 
+    println!("== C. v3.24: MINOR tidak memuat sumber sama sekali (frac-only) ==");
+    let body_min = json!({
+        "modKey": "minor", "tanggal": "05/12/2026", "folderName": "maindata",
+        "folderMode": "auto", "sumberLoaded": true, "sumberDariFolder": true
+    });
+    let r = srv.jpost("convert/perubahan", &body_min.to_string());
+    pf.cek(r.status == 200, "minor status 200", &format!("{} {}", r.status, r.text()));
+    let t3 = r.text();
+    pf.cek(t3.contains("\"ok\":true"), "minor ok", &t3);
+    pf.cek(
+        !t3.contains("siap dari SUMBER DATA"),
+        "MINOR tidak memuat MINOR/LPP dari folder (±115 MB sia-sia — hanya FRAC yang memakai fallback)",
+        &format!("minor memuat sumber?: {}", t3),
+    );
+
     srv.henti();
     let _ = std::fs::remove_dir_all(&test_dir);
     assert!(pf.ringkas(), "ada pemeriksaan yang gagal pada alur sumber-dari-folder v3.23");

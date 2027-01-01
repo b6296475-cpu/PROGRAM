@@ -91,13 +91,15 @@ name = "bli"
 # (frontend masih memakainya — sisa dicatat di temuan T12).
 # (v3.00: T5 tolak symlink + T7 DPAPI; v2.99: sesi backend T3;
 # v2.98: RNG fail-closed, batas body, guard Origin.)
-# (v3.23: perbaikan crash "close sendiri" proses perubahan minor —
-# sumber fallback dibaca host dari FOLDER DATA\SUMBER\ (body kecil,
-# tanpa map utuh); v3.22: tes malam otomatis --tes-diam + Penjadwal
-# Windows; v3.21: laporan ITB gross terformat, depo DRY, LOKASI urut
-# A-Z; v3.20: deteksi TRNH bulanan; v3.19: sumber TRNH1 awalan TRNH;
-# v3.18: tes otomatis harian + laporan Telegram.)
-version = "3.23.0"
+# (v3.24: perbaikan LANJUTAN crash "close sendiri" proses perubahan —
+# pembaca CSV file streaming + interning kolom Meta (puncak memori
+# proses 300 ribu PLU: 520->230 MB), sumber fallback frac-only,
+# tugas tes malam via XML, penanda proses di log host; v3.23: sumber
+# fallback dibaca host dari FOLDER DATA; v3.22: tes malam otomatis;
+# v3.21: laporan ITB gross terformat, depo DRY, LOKASI urut A-Z;
+# v3.20: deteksi TRNH bulanan; v3.19: sumber TRNH1 awalan TRNH; v3.18:
+# tes otomatis harian + laporan Telegram.)
+version = "3.24.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

@@ -302,12 +302,8 @@ pub fn baca_sumber_folder(
                 if !(nama.ends_with(".csv") || nama.ends_with(".txt")) {
                     continue;
                 }
-                let b = match std::fs::read(e.path()) {
-                    Ok(b) => b,
-                    Err(_) => continue,
-                };
-                let teks = decode_buf(&b);
-                let it = match read_csv_stream(&teks, &nama) {
+                // v3.24: STREAMING — file tidak lagi ditahan utuh di memori
+                let it = match baca_csv_file(&e.path(), &nama) {
                     Ok(it) => it,
                     Err(_) => continue,
                 };
@@ -351,12 +347,8 @@ pub fn baca_sumber_folder(
                 if !(nama.ends_with(".csv") || nama.ends_with(".txt")) {
                     continue;
                 }
-                let b = match std::fs::read(e.path()) {
-                    Ok(b) => b,
-                    Err(_) => continue,
-                };
-                let teks = decode_buf(&b);
-                let it = match read_csv_stream(&teks, &nama) {
+                // v3.24: STREAMING — file tidak lagi ditahan utuh di memori
+                let it = match baca_csv_file(&e.path(), &nama) {
                     Ok(it) => it,
                     Err(_) => continue,
                 };
@@ -461,7 +453,12 @@ pub struct PerubahanOutput {
 /// dengan offset [u32; 32] (1 alokasi kecil per PLU, ~20x lebih hemat).
 struct Days {
     blob: String,
-    offs: [u32; 32], // hari i = blob[offs[i]..offs[i+1]] (offset byte)
+    /// hari i = blob[offs[i]..offs[i+1]] (offset byte). v3.24: u16 (blob
+    /// maks 64 KB — 31 nilai kolom harian yang masing-masing pendek; guard
+    /// di set menolak nilai yang membuat blob melampaui batas, kasus yang
+    /// mustahil pada data prdDD/frac/kdsb/minor nyata) — menghemat 64 byte
+    /// per PLU (±19 MB pada 300 ribu PLU, bagian perbaikan memori v3.24).
+    offs: [u16; 32],
 }
 
 impl Days {
@@ -504,24 +501,69 @@ impl Days {
         nb.push_str(&self.blob[..a]);
         nb.push_str(val);
         nb.push_str(&self.blob[b..]);
+        if nb.len() > 60_000 {
+            // guard u16: nilai kolom sebesar ini tidak pernah ada pada data
+            // nyata (nilai harian pendek) — jaga sisi aman, nilai lama dipertahankan
+            return;
+        }
         self.blob = nb;
         let delta = val.len() as i64 - old as i64;
         for j in (i + 1)..32 {
-            self.offs[j] = (self.offs[j] as i64 + delta) as u32;
+            self.offs[j] = (self.offs[j] as i64 + delta) as u16;
         }
+    }
+}
+
+/// v3.24 (perbaikan memori "close sendiri"): intern nilai kolom kecil
+/// yang BERULANG di antara PLU (lokasi/ptag/type/qty_lpp/lpp/frac/
+/// keterangan — puluhan ribu PLU memakai nilai yang sama). Satu salinan
+/// per nilai unik + indeks u32 per PLU menggantikan String per PLU:
+/// ±7 alokasi heap + header String + overhead malloc per PLU hilang
+/// (±100 MB pada 300 ribu PLU). Indeks 0 = string kosong.
+struct Intern {
+    map: std::collections::HashMap<String, u32>,
+    vek: Vec<String>,
+}
+
+const INTERN_KOSONG: u32 = 0;
+
+impl Intern {
+    fn new() -> Self {
+        Intern {
+            map: std::collections::HashMap::new(),
+            vek: vec![String::new()], // indeks 0 = ""
+        }
+    }
+    fn masuk(&mut self, s: String) -> u32 {
+        if s.is_empty() {
+            return INTERN_KOSONG;
+        }
+        if let Some(i) = self.map.get(&s) {
+            return *i;
+        }
+        let i = self.vek.len() as u32;
+        self.vek.push(s.clone());
+        self.map.insert(s, i);
+        i
+    }
+    fn teks(&self, i: u32) -> &str {
+        self.vek
+            .get(i as usize)
+            .map(|x| x.as_str())
+            .unwrap_or("")
     }
 }
 
 struct Meta {
     plu: String,
     diskripsi: String,
-    lokasi: String,
-    ptag: String,
-    ttype: String,
-    qty_lpp: String,
-    lpp: String,
-    frac: String,
-    keterangan: String,
+    lokasi: u32,
+    ptag: u32,
+    ttype: u32,
+    qty_lpp: u32,
+    lpp: u32,
+    frac: u32,
+    keterangan: u32,
     days: Days,
 }
 
@@ -530,29 +572,29 @@ impl Meta {
         Meta {
             plu: String::new(),
             diskripsi: String::new(),
-            lokasi: String::new(),
-            ptag: String::new(),
-            ttype: String::new(),
-            qty_lpp: String::new(),
-            lpp: String::new(),
-            frac: String::new(),
-            keterangan: String::new(),
+            lokasi: INTERN_KOSONG,
+            ptag: INTERN_KOSONG,
+            ttype: INTERN_KOSONG,
+            qty_lpp: INTERN_KOSONG,
+            lpp: INTERN_KOSONG,
+            frac: INTERN_KOSONG,
+            keterangan: INTERN_KOSONG,
             days: Days::new(),
         }
     }
 
     /// Ambil nilai kolom dinamis (meta[cn] JS).
-    fn get(&self, cn: &str, prefix: &str) -> String {
+    fn get(&self, intern: &Intern, cn: &str, prefix: &str) -> String {
         match cn {
             "plu" => self.plu.clone(),
             "diskripsi" => self.diskripsi.clone(),
-            "lokasi" => self.lokasi.clone(),
-            "ptag" => self.ptag.clone(),
-            "type" => self.ttype.clone(),
-            "qty_lpp" => self.qty_lpp.clone(),
-            "lpp" => self.lpp.clone(),
-            "frac" => self.frac.clone(),
-            "keterangan" => self.keterangan.clone(),
+            "lokasi" => intern.teks(self.lokasi).to_string(),
+            "ptag" => intern.teks(self.ptag).to_string(),
+            "type" => intern.teks(self.ttype).to_string(),
+            "qty_lpp" => intern.teks(self.qty_lpp).to_string(),
+            "lpp" => intern.teks(self.lpp).to_string(),
+            "frac" => intern.teks(self.frac).to_string(),
+            "keterangan" => intern.teks(self.keterangan).to_string(),
             other => {
                 if let Some(d) = day_index(other, prefix) {
                     self.days.get(d)
@@ -563,17 +605,17 @@ impl Meta {
         }
     }
 
-    fn set(&mut self, cn: &str, prefix: &str, val: String) {
+    fn set(&mut self, intern: &mut Intern, cn: &str, prefix: &str, val: String) {
         match cn {
             "plu" => self.plu = val,
             "diskripsi" => self.diskripsi = val,
-            "lokasi" => self.lokasi = val,
-            "ptag" => self.ptag = val,
-            "type" => self.ttype = val,
-            "qty_lpp" => self.qty_lpp = val,
-            "lpp" => self.lpp = val,
-            "frac" => self.frac = val,
-            "keterangan" => self.keterangan = val,
+            "lokasi" => self.lokasi = intern.masuk(val),
+            "ptag" => self.ptag = intern.masuk(val),
+            "type" => self.ttype = intern.masuk(val),
+            "qty_lpp" => self.qty_lpp = intern.masuk(val),
+            "lpp" => self.lpp = intern.masuk(val),
+            "frac" => self.frac = intern.masuk(val),
+            "keterangan" => self.keterangan = intern.masuk(val),
             other => {
                 if let Some(d) = day_index(other, prefix) {
                     self.days.set(d, &val);
@@ -1112,6 +1154,303 @@ fn decode_buf(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| cp1252_char(b)).collect()
 }
 
+// ================= pembaca CSV file STREAMING (v3.24) =================
+//
+// Laporan pemilik: "malah langsung close sendiri aplikasinya" — proses
+// perubahan (minor/kdsb/frac) masih mematikan aplikasi. Pengukuran alat
+// ukur (300 ribu PLU): baca file utuh (fs::read + decode_buf) menahan
+// ±2x ukuran file di RAM per file — prdDD ±28 MB + MINOR mentah ±115 MB
+// sekaligus di awal proses. Pembaca ini menggantikan pasangan
+// fs::read + decode_buf + read_csv_stream untuk FILE di disk: file
+// dibaca POTONGAN 256 KB satu per satu (BufReader), didekode bertahap
+// (UTF-8 dengan carry byte lintas-potongan; cp1252 bila file bukan
+// UTF-8 — sama persis dengan decode_buf utuh, yang memutuskan mode
+// dari SELURUH file: itu sebabnya ada putaran validasi kecil dulu),
+// dan mesin baris persis CsvRowIter (kutip, koma dalam kutip, CRLF).
+// Hasil baris demi baris IDENTIK dengan jalur lama — dijaga uji
+// round-trip + golden-vector; puncak memori kini ±ratusan KB per file,
+// berapa pun ukurannya.
+
+/// Ukuran potongan baca (bisa dikecilkan khusus uji batas potongan).
+const CHUNK_BACA: usize = 256 * 1024;
+
+#[derive(Debug)]
+enum ModeDekode {
+    Utf8,
+    Cp1252,
+}
+
+#[derive(Debug)]
+struct CsvFileIter {
+    f: std::io::BufReader<std::fs::File>,
+    mode: ModeDekode,
+    chunk: usize,
+    carry: Vec<u8>, // sisa byte UTF-8 belum lengkap antar-potongan
+    eof: bool,
+    q: std::collections::VecDeque<char>,
+    delim: char,
+    // mesin baris — port persis CsvRowIter (convert.rs)
+    field: String,
+    in_q: bool,
+    any: bool,
+}
+
+impl CsvFileIter {
+    /// Tarik satu potongan file, dekode, masuk antrean karakter.
+    fn isi(&mut self) {
+        if self.eof {
+            return;
+        }
+        let mut buf = std::mem::take(&mut self.carry); // ≤ 4 byte sisa sekuens
+        let mut tmp = vec![0u8; self.chunk + 4];
+        let mut pertama = true; // jamin minimal satu baca (carry bisa >= chunk saat uji chunk kecil)
+        while buf.len() < self.chunk || pertama {
+            pertama = false;
+            let minta = self.chunk + 4 - buf.len();
+            match std::io::Read::read(&mut self.f, &mut tmp[..minta]) {
+                Ok(0) => {
+                    self.eof = true;
+                    break;
+                }
+                Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                Err(_) => {
+                    self.eof = true; // galat baca: perlakukan sebagai akhir
+                    break;
+                }
+            }
+        }
+        match self.mode {
+            ModeDekode::Utf8 => match std::str::from_utf8(&buf) {
+                Ok(s) => {
+                    self.q.extend(s.chars());
+                }
+                Err(e) => {
+                    let ok = e.valid_up_to();
+                    let tak_lengkap = e.error_len().is_none();
+                    // bagian sah tetap diproses apa pun kasusnya
+                    let sah = std::str::from_utf8(&buf[..ok]).unwrap_or_default();
+                    self.q.extend(sah.chars());
+                    if tak_lengkap && !self.eof {
+                        // sekuens UTF-8 terpotong di tepi potongan — bawa
+                        // byte sisanya ke potongan berikutnya.
+                        self.carry = buf[ok..].to_vec();
+                    } else {
+                        // byte rusak, atau tak-lengkap tepat saat EOF. mode
+                        // Utf8 dijamin tentukan_mode, jadi cabang ini hanya
+                        // guard: dekode byte sisa per-byte (cp1252).
+                        for &b in &buf[ok..] {
+                            self.q.push_back(cp1252_char(b));
+                        }
+                    }
+                }
+            },
+            ModeDekode::Cp1252 => {
+                for &b in &buf {
+                    self.q.push_back(cp1252_char(b));
+                }
+            }
+        }
+    }
+
+    fn next_char(&mut self) -> Option<char> {
+        if self.q.is_empty() {
+            self.isi();
+        }
+        self.q.pop_front()
+    }
+
+    fn peek_char(&mut self) -> Option<char> {
+        if self.q.is_empty() {
+            self.isi();
+        }
+        self.q.front().copied()
+    }
+}
+
+impl Iterator for CsvFileIter {
+    type Item = Vec<String>;
+
+    fn next(&mut self) -> Option<Vec<String>> {
+        let mut row: Vec<String> = Vec::new();
+        while let Some(c) = self.next_char() {
+            if self.in_q {
+                if c == '"' {
+                    if self.peek_char() == Some('"') {
+                        self.field.push('"');
+                        let _ = self.next_char();
+                    } else {
+                        self.in_q = false;
+                    }
+                } else {
+                    self.field.push(c);
+                }
+                continue;
+            }
+            if c == '"' && self.field.is_empty() {
+                self.in_q = true;
+                self.any = true;
+                continue;
+            }
+            if c == '\n' || c == '\r' {
+                if c == '\r' && self.peek_char() == Some('\n') {
+                    let _ = self.next_char();
+                }
+                if self.any || !row.is_empty() || !self.field.is_empty() {
+                    row.push(std::mem::take(&mut self.field));
+                    self.any = false;
+                    self.in_q = false;
+                    return Some(row);
+                }
+                continue;
+            }
+            if c == self.delim {
+                row.push(std::mem::take(&mut self.field));
+                self.any = true;
+                continue;
+            }
+            self.field.push(c);
+            self.any = true;
+        }
+        if self.any || !row.is_empty() || !self.field.is_empty() {
+            row.push(std::mem::take(&mut self.field));
+            self.any = false;
+            self.in_q = false;
+            Some(row)
+        } else {
+            None
+        }
+    }
+}
+
+/// Pasangan read_csv_stream untuk FILE di disk (header + find_col + baris).
+#[derive(Debug)]
+pub(crate) struct CsvDictFile {
+    it: CsvFileIter,
+    pub headers: Vec<String>,
+    hidx: std::collections::HashMap<String, usize>,
+}
+
+impl CsvDictFile {
+    /// Semantik CsvDictIter::find_col: kandidat pertama (trim+lowercase).
+    pub fn find_col(&self, candidates: &[&str]) -> Option<usize> {
+        for c in candidates {
+            if let Some(i) = self
+                .hidx
+                .get(&crate::jsutil::js_trim(c).to_lowercase())
+            {
+                return Some(*i);
+            }
+        }
+        None
+    }
+}
+
+impl Iterator for CsvDictFile {
+    type Item = Vec<String>;
+    fn next(&mut self) -> Option<Vec<String>> {
+        self.it.next()
+    }
+}
+
+/// Putaran validasi kecil: tentukan mode dekode dari SELURUH file
+/// (UTF-8 sah → Utf8; ada byte rusak → Cp1252) — keputusan yang sama
+/// dengan decode_buf utuh — tanpa menahan file di memori.
+fn tentukan_mode(path: &std::path::Path, chunk: usize) -> Result<ModeDekode, std::io::Error> {
+    let mut f = std::io::BufReader::new(std::fs::File::open(path)?);
+    let mut carry: Vec<u8> = Vec::new();
+    let mut tmp = vec![0u8; chunk + 4];
+    loop {
+        // susun potongan: carry (≤4 byte) + baca sampai penuh / EOF
+        let mut buf = std::mem::take(&mut carry);
+        let mut eof = false;
+        let mut pertama = true; // jamin minimal satu baca per putaran
+        while buf.len() < chunk || pertama {
+            pertama = false;
+            let minta = chunk + 4 - buf.len();
+            match std::io::Read::read(&mut f, &mut tmp[..minta]) {
+                Ok(0) => {
+                    eof = true;
+                    break;
+                }
+                Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                Err(e) => return Err(e),
+            }
+        }
+        match std::str::from_utf8(&buf) {
+            Ok(_) => {
+                if eof {
+                    // EOF dan seluruh potongan sah — file UTF-8 valid utuh
+                    return Ok(ModeDekode::Utf8);
+                }
+                // potongan sah utuh; byte terakhir mungkin awalan sekuens
+                // berikutnya — dari_utf8 Ok berarti sekuens lengkap, aman.
+            }
+            Err(e) => {
+                let ok = e.valid_up_to();
+                if e.error_len().is_some() {
+                    // byte rusak sungguhan → decode_buf utuh jatuh ke cp1252
+                    return Ok(ModeDekode::Cp1252);
+                }
+                // tak lengkap di tepi potongan
+                if eof {
+                    // EOF dan sekuens tak pernah lengkap → bukan UTF-8
+                    return Ok(ModeDekode::Cp1252);
+                }
+                carry = buf[ok..].to_vec(); // ≤ 4 byte
+            }
+        }
+    }
+}
+
+/// Baca file CSV dari disk secara STREAMING (lihat komentar blok).
+/// Perilaku identik dengan `decode_buf(&fs::read(path))` +
+/// `read_csv_stream(...)` — dijaga uji round-trip.
+pub(crate) fn baca_csv_file(path: &std::path::Path, nama: &str) -> Result<CsvDictFile, String> {
+    baca_csv_file_chunk(path, nama, CHUNK_BACA)
+}
+
+fn baca_csv_file_chunk(
+    path: &std::path::Path,
+    nama: &str,
+    chunk: usize,
+) -> Result<CsvDictFile, String> {
+    let mode = tentukan_mode(path, chunk).map_err(|e| format!("baca {}: {}", nama, e))?;
+    let f = std::fs::File::open(path).map_err(|e| format!("baca {}: {}", nama, e))?;
+    let mut it = CsvFileIter {
+        f: std::io::BufReader::with_capacity(8 * 1024, f),
+        mode,
+        chunk,
+        carry: Vec::new(),
+        eof: false,
+        q: std::collections::VecDeque::new(),
+        delim: ',',
+        field: String::new(),
+        in_q: false,
+        any: false,
+    };
+    it.isi();
+    // deteksi delimiter dari 8192 karakter pertama — sama dengan read_csv_stream
+    while it.q.len() < 8192 && !it.eof {
+        it.isi();
+    }
+    let sampel: String = it.q.iter().take(8192).collect();
+    it.delim = crate::convert::detect_delim(&sampel);
+    let headers = match it.next() {
+        Some(h) => h,
+        None => {
+            return Err(format!(
+                "Tidak dapat membaca file {}: Tidak ada header di {}",
+                nama, nama
+            ))
+        }
+    };
+    let mut hidx = std::collections::HashMap::new();
+    for (i, h) in headers.iter().enumerate() {
+        hidx.insert(crate::jsutil::js_trim(h).to_lowercase(), i);
+    }
+    Ok(CsvDictFile { it, headers, hidx })
+}
+
 fn cp1252_char(b: u8) -> char {
     match b {
         0x80 => '\u{20AC}',
@@ -1321,6 +1660,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
     let mut files_read_count: i64 = 0;
     let mut plu_order: Vec<String> = Vec::new();
     let mut plu_meta: BTreeMap<String, Meta> = BTreeMap::new();
+    // v3.24: tabel intern nilai kolom kecil berulang (lihat struct Intern)
+    let mut intern = Intern::new();
 
     // ====== STEP 1: folder sumber ======
     if inp.folder_mode == "custom" {
@@ -1530,16 +1871,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                 dd2(max_dd)
             ),
         );
-        let last_text = match std::fs::read(&last_file.path) {
-            Ok(b) => decode_buf(&b),
-            Err(e) => {
-                return err(
-                    &mut log,
-                    format!("Gagal membaca {}: {}", last_file.display, e),
-                )
-            }
-        };
-        let last = match read_csv_stream(&last_text, &last_file.name) {
+        // v3.24: STREAMING (tanpa fs::read utuh)
+        let last = match baca_csv_file(&last_file.path, &last_file.name) {
             Ok(t) => t,
             Err(e) => return err(&mut log, e),
         };
@@ -1626,15 +1959,15 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             let mut m = Meta::new();
             m.plu = plu_asli;
             m.diskripsi = deskripsi;
-            m.lokasi = match l_lok {
+            m.lokasi = intern.masuk(match l_lok {
                 Some(c) => js_trim(&pstr_idx(&row, Some(c))),
                 None => String::new(),
-            };
-            m.ttype = match l_type {
+            });
+            m.ttype = intern.masuk(match l_type {
                 Some(c) => js_trim(&pstr_idx(&row, Some(c))),
                 None => String::new(),
-            };
-            m.qty_lpp = qty_v;
+            });
+            m.qty_lpp = intern.masuk(qty_v);
             let _ = &l_frac;
             plu_meta.insert(key.clone(), m);
             plu_order.push(key);
@@ -1683,8 +2016,9 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             ribu(ket_dict.len())
         ));
         for (pk, ket) in &ket_dict {
+            let idx_ket = intern.masuk(ket.clone());
             if let Some(m) = plu_meta.get_mut(pk) {
-                m.keterangan = ket.clone();
+                m.keterangan = idx_ket;
             }
         }
 
@@ -1701,14 +2035,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         for &dd_i in &dds {
             let col_name = format!("{}{}", prefix, dd2(dd_i));
             let f_obj = &prd_files[&dd_i];
-            let ftext = match std::fs::read(&f_obj.path) {
-                Ok(b) => decode_buf(&b),
-                Err(e) => {
-                    log.push(format!("   [PERINGATAN] Gagal baca {}: {}", f_obj.name, e));
-                    continue;
-                }
-            };
-            let frows = match read_csv_stream(&ftext, &f_obj.name) {
+            // v3.24: STREAMING — prdDD besar tidak lagi ditahan utuh
+            let frows = match baca_csv_file(&f_obj.path, &f_obj.name) {
                 Ok(r) => r,
                 Err(e) => {
                     log.push(format!("   [PERINGATAN] Gagal baca {}: {}", f_obj.name, e));
@@ -1733,8 +2061,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                 }
                 if let Some(m) = plu_meta.get_mut(&fk) {
                     let fval = js_trim(&pstr_idx(&row, Some(ff)));
-                    if m.get(&col_name, prefix).is_empty() {
-                        m.set(&col_name, prefix, fval);
+                    if m.get(&intern, &col_name, prefix).is_empty() {
+                        m.set(&mut intern, &col_name, prefix, fval);
                     }
                 }
             }
@@ -1805,16 +2133,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                     )
                 }
             };
-            let prev_text = match std::fs::read(&prev_obj.path) {
-                Ok(b) => decode_buf(&b),
-                Err(e) => {
-                    return err(
-                        &mut log,
-                        format!("Gagal baca file h-1 ({}): {}", prev_path_disp, e),
-                    )
-                }
-            };
-            let prev_parsed = match read_csv_stream(&prev_text, &prev_obj.name) {
+            // v3.24: STREAMING
+            let prev_parsed = match baca_csv_file(&prev_obj.path, &prev_obj.name) {
                 Ok(p) => p,
                 Err(e) => return err(&mut log, e),
             };
@@ -1879,16 +2199,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             ),
         );
         let h_obj = &prd_files[&h];
-        let h_text = match std::fs::read(&h_obj.path) {
-            Ok(b) => decode_buf(&b),
-            Err(e) => {
-                return err(
-                    &mut log,
-                    format!("Gagal membaca file H {}: {}", h_file_display, e),
-                )
-            }
-        };
-        let h_parsed = match read_csv_stream(&h_text, &h_obj.name) {
+        // v3.24: STREAMING
+        let h_parsed = match baca_csv_file(&h_obj.path, &h_obj.name) {
             Ok(p) => p,
             Err(e) => return err(&mut log, e),
         };
@@ -1943,12 +2255,12 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             let mut m = Meta::new();
             m.plu = hplu;
             m.diskripsi = nstr_idx(&row, Some(col_map["diskripsi"]));
-            m.ptag = nstr_idx(&row, Some(col_map["ptag"]));
-            m.lokasi = nstr_idx(&row, Some(col_map["lokasi"]));
-            m.ttype = nstr_idx(&row, Some(col_map["type"]));
-            m.lpp = nstr_idx(&row, Some(col_map["qty_lpp"]));
+            m.ptag = intern.masuk(nstr_idx(&row, Some(col_map["ptag"])));
+            m.lokasi = intern.masuk(nstr_idx(&row, Some(col_map["lokasi"])));
+            m.ttype = intern.masuk(nstr_idx(&row, Some(col_map["type"])));
+            m.lpp = intern.masuk(nstr_idx(&row, Some(col_map["qty_lpp"])));
             if inp.mod_key == "minor" {
-                m.frac = nstr_idx(&row, Some(col_map["frac"]));
+                m.frac = intern.masuk(nstr_idx(&row, Some(col_map["frac"])));
             }
             plu_meta.insert(hk2.clone(), m);
             plu_order.push(hk2);
@@ -1988,60 +2300,49 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             let col_name = format!("{}{}", prefix, dd2(dd_i));
             let f_obj = &prd_files[&dd_i];
             let lookup: Option<BTreeMap<String, Vec<String>>>;
-            match std::fs::read(&f_obj.path) {
-                Ok(b) => {
-                    let lt = decode_buf(&b);
-                    match read_csv_stream(&lt, &f_obj.name) {
-                        Ok(lrows) => {
-                            let lp = lrows.find_col(kandidat("plu"));
-                            let lv = lrows.find_col(val_candidates);
-                            let lf2 = if inp.mod_key == "minor" {
-                                lrows.find_col(kandidat("frac"))
-                            } else {
-                                None
-                            };
-                            if lp.is_none() || lv.is_none() {
-                                log.push(format!(
-                                    "   [PERINGATAN] {} tidak punya kolom plu/{} - {} dilewati. Bila kolom {} tidak ada, jalankan ulang proses Line00 untuk tanggal tersebut.",
-                                    f_obj.name,
-                                    if inp.mod_key == "kdsb" { "kdsb" } else { "minor_toko" },
-                                    col_name,
-                                    if inp.mod_key == "kdsb" { "kdsb" } else { "minor_toko" }
-                                ));
-                                lookup = None;
-                            } else {
-                                let lp = lp.unwrap();
-                                let lv = lv.unwrap();
-                                let mut lk_map: BTreeMap<String, Vec<String>> =
-                                    BTreeMap::new();
-                                for row in lrows {
-                                    let lk = norm_plu_js(&nstr_idx(&row, Some(lp)));
-                                    if lk.is_empty() || lk_map.contains_key(&lk) {
-                                        continue;
-                                    }
-                                    let entry = if inp.mod_key == "minor" {
-                                        vec![
-                                            nstr_idx(&row, Some(lv)),
-                                            match lf2 {
-                                                Some(c) => nstr_idx(&row, Some(c)),
-                                                None => String::new(),
-                                            },
-                                        ]
-                                    } else {
-                                        vec![nstr_idx(&row, Some(lv))]
-                                    };
-                                    lk_map.insert(lk, entry);
-                                }
-                                lookup = Some(lk_map);
+            // v3.24: STREAMING (tanpa fs::read utuh)
+            match baca_csv_file(&f_obj.path, &f_obj.name) {
+                Ok(lrows) => {
+                    let lp = lrows.find_col(kandidat("plu"));
+                    let lv = lrows.find_col(val_candidates);
+                    let lf2 = if inp.mod_key == "minor" {
+                        lrows.find_col(kandidat("frac"))
+                    } else {
+                        None
+                    };
+                    if lp.is_none() || lv.is_none() {
+                        log.push(format!(
+                            "   [PERINGATAN] {} tidak punya kolom plu/{} - {} dilewati. Bila kolom {} tidak ada, jalankan ulang proses Line00 untuk tanggal tersebut.",
+                            f_obj.name,
+                            if inp.mod_key == "kdsb" { "kdsb" } else { "minor_toko" },
+                            col_name,
+                            if inp.mod_key == "kdsb" { "kdsb" } else { "minor_toko" }
+                        ));
+                        lookup = None;
+                    } else {
+                        let lp = lp.unwrap();
+                        let lv = lv.unwrap();
+                        let mut lk_map: BTreeMap<String, Vec<String>> =
+                            BTreeMap::new();
+                        for row in lrows {
+                            let lk = norm_plu_js(&nstr_idx(&row, Some(lp)));
+                            if lk.is_empty() || lk_map.contains_key(&lk) {
+                                continue;
                             }
+                            let entry = if inp.mod_key == "minor" {
+                                vec![
+                                    nstr_idx(&row, Some(lv)),
+                                    match lf2 {
+                                        Some(c) => nstr_idx(&row, Some(c)),
+                                        None => String::new(),
+                                    },
+                                ]
+                            } else {
+                                vec![nstr_idx(&row, Some(lv))]
+                            };
+                            lk_map.insert(lk, entry);
                         }
-                        Err(e) => {
-                            log.push(format!(
-                                "   [PERINGATAN] Gagal baca {}: {}",
-                                f_obj.name, e
-                            ));
-                            lookup = None;
-                        }
+                        lookup = Some(lk_map);
                     }
                 }
                 Err(e) => {
@@ -2063,17 +2364,19 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                         if inp.mod_key == "minor" {
                             let ent = lk_map.get(zkey);
                             m.set(
+                                &mut intern,
                                 &col_name,
                                 prefix,
                                 ent.map(|e| e[0].clone()).unwrap_or_default(),
                             );
                             if dd_i == h {
                                 if let Some(e) = ent {
-                                    m.frac = if e.len() > 1 {
+                                    let fr = if e.len() > 1 {
                                         e[1].clone()
                                     } else {
                                         String::new()
                                     };
+                                    m.frac = intern.masuk(fr);
                                 }
                             }
                         } else {
@@ -2081,7 +2384,7 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                                 .get(zkey)
                                 .map(|e| e[0].clone())
                                 .unwrap_or_default();
-                            m.set(&col_name, prefix, v);
+                            m.set(&mut intern, &col_name, prefix, v);
                         }
                     }
                 }
@@ -2090,8 +2393,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         for (_, m) in plu_meta.iter_mut() {
             for d in 1..=31u32 {
                 let cn = format!("{}{}", prefix, dd2(d));
-                if m.get(&cn, prefix).is_empty() {
-                    m.set(&cn, prefix, String::new());
+                if m.get(&intern, &cn, prefix).is_empty() {
+                    m.set(&mut intern, &cn, prefix, String::new());
                 }
             }
         }
@@ -2179,16 +2482,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                     )
                 }
             };
-            let prev_text = match std::fs::read(&prev_obj.path) {
-                Ok(b) => decode_buf(&b),
-                Err(e) => {
-                    return err(
-                        &mut log,
-                        format!("Gagal baca file h-1 ({}): {}", prev_path_disp, e),
-                    )
-                }
-            };
-            let pp2 = match read_csv_stream(&prev_text, &prev_obj.name) {
+            // v3.24: STREAMING
+            let pp2 = match baca_csv_file(&prev_obj.path, &prev_obj.name) {
                 Ok(p) => p,
                 Err(e) => return err(&mut log, e),
             };
@@ -2223,13 +2518,13 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
     }
 
     // getPrev
-    let get_prev = |k: &str, meta_map: &BTreeMap<String, Meta>| -> String {
+    let get_prev = |k: &str, meta_map: &BTreeMap<String, Meta>, it: &Intern| -> String {
         if use_prev_dict {
             return prev_dict.get(k).cloned().unwrap_or_default();
         }
         meta_map
             .get(k)
-            .map(|m| m.get(&prev_col, prefix))
+            .map(|m| m.get(it, &prev_col, prefix))
             .unwrap_or_default()
     };
 
@@ -2295,8 +2590,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
 
     for mkey in &plu_order {
         let meta = &plu_meta[mkey];
-        let v_h = meta.get(&h_col, prefix);
-        let v_prev = get_prev(mkey, &plu_meta);
+        let v_h = meta.get(&intern, &h_col, prefix);
+        let v_prev = get_prev(mkey, &plu_meta, &intern);
         let equal = match inp.mod_key.as_str() {
             "frac" => frac_equal(&v_prev, &v_h),
             "kdsb" => kdsb_equal(&v_prev, &v_h),
@@ -2306,13 +2601,13 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             same_count += 1;
             continue;
         }
-        let type_val = js_trim(&meta.ttype).to_uppercase();
+        let type_val = js_trim(intern.teks(meta.ttype)).to_uppercase();
         if type_val == "TDKPICK" {
             tdk_count += 1;
             continue;
         }
         let ket = if cfg.rules {
-            let k = ket_minor(&v_h, &meta.frac, &meta.ttype);
+            let k = ket_minor(&v_h, intern.teks(meta.frac), intern.teks(meta.ttype));
             *ket_breakdown.entry(k.clone()).or_insert(0) += 1;
             k
         } else {
@@ -2323,9 +2618,9 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         let mut vals: Vec<String> = Vec::with_capacity(hasil_cols.len());
         for bc in cfg.hasil_base {
             let v = if *bc == "frac" {
-                meta.frac.clone()
+                intern.teks(meta.frac).to_string()
             } else {
-                meta.get(bc, prefix)
+                meta.get(&intern, bc, prefix)
             };
             vals.push(v);
         }
@@ -2459,7 +2754,7 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         let meta = &plu_meta[key];
         let mut tarr: Vec<String> = Vec::new();
         for cn in &table_cols {
-            let mut v = meta.get(cn, prefix);
+            let mut v = meta.get(&intern, cn, prefix);
             if cn == "lpp" && cfg.table_fmt_lpp {
                 v = fmt_lpp(&v);
             }
@@ -2494,23 +2789,24 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
     // ====== STEP 10: history xlsx (keterangan diisi utk kdsb/minor) ======
     if inp.mod_key == "kdsb" || inp.mod_key == "minor" {
         for key in &plu_order {
-            let v_h = plu_meta[key].get(&h_col, prefix);
-            let v_prev = get_prev(key, &plu_meta);
+            let v_h = plu_meta[key].get(&intern, &h_col, prefix);
+            let v_prev = get_prev(key, &plu_meta, &intern);
             let equal = match inp.mod_key.as_str() {
                 "frac" => frac_equal(&v_prev, &v_h),
                 "kdsb" => kdsb_equal(&v_prev, &v_h),
                 _ => minor_equal(&v_prev, &v_h),
             };
             if !equal {
-                let ttype = plu_meta[key].ttype.clone();
-                let fr = plu_meta[key].frac.clone();
+                let ttype = intern.teks(plu_meta[key].ttype).to_string();
+                let fr = intern.teks(plu_meta[key].frac).to_string();
                 if js_trim(&ttype).to_uppercase() != "TDKPICK" {
                     let ket = if cfg.rules {
                         ket_minor(&v_h, &fr, &ttype)
                     } else {
                         cfg.ket_fixed.to_string()
                     };
-                    plu_meta.get_mut(key).unwrap().keterangan = ket;
+                    let idx_ket = intern.masuk(ket);
+                    plu_meta.get_mut(key).unwrap().keterangan = idx_ket;
                 }
             }
         }
@@ -2539,7 +2835,7 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         let fill: &mut dyn FnMut(usize, &mut Vec<String>) = &mut |i, cells| {
             let meta = &pm[&po[i]];
             for cn in &table_cols {
-                cells.push(meta.get(cn, prefix));
+                cells.push(meta.get(&intern, cn, prefix));
             }
         };
         if let Err(e) = write_xlsx_to_file(&history_file, &table_cols, po.len(), fill) {
@@ -2620,6 +2916,81 @@ pub fn result_to_value(out: &PerubahanOutput, written: &[String]) -> Value {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    /// v3.24: pembaca CSV file STREAMING — baris demi baris IDENTIK dengan
+    /// jalur lama (fs::read + decode_buf + read_csv_stream), pada berbagai
+    /// ukuran potongan (termasuk yang membelah sekuens UTF-8 & baris),
+    /// file UTF-8 berkutip, cp1252, BOM, CRLF/LF campur, tanpa baris akhir.
+    #[test]
+    fn test_baca_csv_file_streaming() {
+        let dir = std::env::temp_dir().join(format!("bli-csvstream-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tes.csv");
+        // BOM + kutip ganda + koma dalam kutip + UTF-8 multi-byte + CRLF/LF campur
+        let isi = "\u{FEFF}plu,diskripsi,lokasi\r\n\
+0001,\"Mie, Goreng 250g\",A-01\r\n\
+0002,\"kata \"\"halo\"\" dunia\",\"B.1.1\"\r\n\
+0003,Produk \u{00E9} \u{20AC},C-03\n\
+0004,Baris terakhir tanpa newline";
+        std::fs::write(&path, isi).unwrap();
+        let lama: Vec<Vec<String>> = read_csv_stream(&decode_buf(&std::fs::read(&path).unwrap()), "tes.csv")
+            .unwrap()
+            .collect();
+        assert_eq!(lama.len(), 4, "4 baris data (header dikonsumsi iterator)");
+        for chunk in [3usize, 7, 13, 64, CHUNK_BACA] {
+            let baru: Vec<Vec<String>> = baca_csv_file_chunk(&path, "tes.csv", chunk)
+                .unwrap()
+                .collect();
+            assert_eq!(lama, baru, "chunk {} berbeda dari jalur lama", chunk);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// v3.24: file cp1252 (byte tak-sah UTF-8) — seluruh file didekode
+    /// per-byte, identik dengan decode_buf utuh; dan byte UTF-8 tak-lengkap
+    /// di ujung file juga jatuh ke cp1252 (keputusan dari FILE PENUH).
+    #[test]
+    fn test_baca_csv_file_cp1252() {
+        let dir = std::env::temp_dir().join(format!("bli-csvstream-cp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // 0xE9 = é cp1252 (tak sah sbg UTF-8 sendirian), 0x81 = control cp1252
+        let path = dir.join("cp.csv");
+        std::fs::write(&path, b"plu,diskripsi\r\n0001,Produk \xE9 \x81\r\n0002,Biasa\r\n").unwrap();
+        let lama: Vec<Vec<String>> = read_csv_stream(&decode_buf(&std::fs::read(&path).unwrap()), "cp.csv")
+            .unwrap()
+            .collect();
+        for chunk in [3usize, 5, CHUNK_BACA] {
+            let baru: Vec<Vec<String>> = baca_csv_file_chunk(&path, "cp.csv", chunk)
+                .unwrap()
+                .collect();
+            assert_eq!(lama, baru, "cp1252 chunk {} berbeda", chunk);
+        }
+        assert_eq!(lama[0][1], "Produk \u{00E9} \u{0081}", "dekode cp1252 per-byte");
+        // sekuens UTF-8 4-byte terpotong di ujung file → file bukan UTF-8 → cp1252 utuh
+        let path2 = dir.join("cp2.csv");
+        std::fs::write(&path2, b"plu,diskripsi\r\n0001,\xF0\x9F\r\n").unwrap();
+        let lama2 = read_csv_stream(&decode_buf(&std::fs::read(&path2).unwrap()), "cp2.csv").unwrap().collect::<Vec<_>>();
+        let baru2 = baca_csv_file_chunk(&path2, "cp2.csv", CHUNK_BACA).unwrap().collect::<Vec<_>>();
+        assert_eq!(lama2, baru2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// v3.24: galat pembacaan — file kosong (tanpa header) dan file hilang.
+    #[test]
+    fn test_baca_csv_file_galat() {
+        let dir = std::env::temp_dir().join(format!("bli-csvstream-g-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let kosong = dir.join("kosong.csv");
+        std::fs::write(&kosong, b"").unwrap();
+        let e = baca_csv_file(&kosong, "kosong.csv").unwrap_err();
+        assert!(e.contains("Tidak ada header"), "pesan: {}", e);
+        let e2 = baca_csv_file(&dir.join("tiada.csv"), "tiada.csv").unwrap_err();
+        assert!(e2.contains("tiada.csv"), "pesan: {}", e2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// v3.23: host membaca fallback desc/qty dari salinan slot SUMBER di
     /// folder data — persis perilaku api.sumberFeedMinor/sumberFeedLpp

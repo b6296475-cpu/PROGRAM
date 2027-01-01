@@ -64,7 +64,7 @@ fn uji_tesmalam_pasang_lepas() {
     let skrip = test_dir.join("schtasks-tiruan.sh");
     std::fs::write(
         &skrip,
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TM_DIR/rekam.txt\"\ncase \" $* \" in\n  *\" /Create \"*) touch \"$TM_DIR/terpasang.flag\"; exit 0;;\n  *\" /Delete \"*) rm -f \"$TM_DIR/terpasang.flag\"; exit 0;;\n  *\" /Query \"*) [ -f \"$TM_DIR/terpasang.flag\" ] && exit 0; exit 1;;\nesac\nexit 0\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TM_DIR/rekam.txt\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"/XML\" ]; then cp \"$a\" \"$TM_DIR/salin.xml\" 2>/dev/null; fi\n  prev=\"$a\"\ndone\ncase \" $* \" in\n  *\" /Create \"*) touch \"$TM_DIR/terpasang.flag\"; exit 0;;\n  *\" /Delete \"*) rm -f \"$TM_DIR/terpasang.flag\"; exit 0;;\n  *\" /Query \"*) [ -f \"$TM_DIR/terpasang.flag\" ] && exit 0; exit 1;;\nesac\nexit 0\n",
     )
     .unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -100,13 +100,25 @@ fn uji_tesmalam_pasang_lepas() {
     let n = baca_rekam().len();
     pf.cek(n >= 1, "schtasks terpanggil", "schtasks tidak terpanggil");
     let terakhir = baca_rekam().pop().unwrap_or_default();
-    for wajib in ["/Create", "/TN", "NPB NYELL Tes Malam", "--tes-diam", "/SC DAILY", "/ST 00:00", "/F"] {
+    for wajib in ["/Create", "/TN", "NPB NYELL Tes Malam", "/XML", "/F"] {
         pf.cek(
             terakhir.contains(wajib),
             &format!("perintah memuat \"{}\"", wajib),
             &format!("tidak ada \"{}\" di: {}", wajib, terakhir),
         );
     }
+    // v3.24: definisi tugas XML (disalin skrip tiruan) — Command dan
+    // --tes-diam terpisah native (jalur berspasi aman), StartWhenAvailable.
+    let mut xb = std::fs::read(test_dir.join("salin.xml")).unwrap_or_default();
+    if xb.len() >= 2 && xb[0] == 0xFF && xb[1] == 0xFE {
+        xb.drain(..2);
+    }
+    let unit: Vec<u16> = xb.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect();
+    let xml = String::from_utf16_lossy(&unit);
+    pf.cek(xml.contains("<Arguments>--tes-diam</Arguments>"), "XML memuat --tes-diam", &xml.chars().take(300).collect::<String>());
+    pf.cek(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"), "XML StartWhenAvailable", &xml[..300.min(xml.len())]);
+    pf.cek(xml.contains("<DaysInterval>1</DaysInterval>"), "XML harian (DaysInterval=1)", &xml[..300.min(xml.len())]);
+    pf.cek(xml.contains("<Command>"), "XML memuat Command exe", &xml[..300.min(xml.len())]);
 
     println!("== C. status: terpasang ==");
     let r = srv.jpost("tesmalam", &srv.bs("{}", &ses));

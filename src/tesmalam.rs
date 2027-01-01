@@ -50,10 +50,51 @@ pub fn diminta() -> bool {
     std::env::args().any(|a| a == "--tes-diam")
 }
 
-/// Baris perintah tugas: jalur exe DIKUTIP (boleh mengandung spasi) +
-/// argumen mode diam. Dipisah supaya bisa diuji tanpa current_exe.
-pub fn rakit_tr(jalur_exe: &str) -> String {
-    format!("\"{}\" --tes-diam", jalur_exe)
+/// Definisi tugas XML (Task Scheduler) — v3.24 mengganti jalur /TR
+/// kutip-meny kutip: schtasks /TR dengan jalur berkutip + argumen rawan
+/// terpotong oleh Windows (kutip makan / dibiarkan), sehingga tugas bisa
+/// diam-diam menjalankan aplikasi TANPA --tes-diam (terlihat sebagai
+/// jendela di tengah malam) atau gagal jalan sama sekali. XML memisahkan
+/// <Command> dan <Arguments> secara native — jalur berspasi aman tanpa
+/// kutip apa pun. StartWhenAvailable: bila jam 00:00 terlewat (komputer
+/// mati), tugas jalan begitu komputer tersedia.
+pub fn rakit_xml(jalur_exe: &str) -> String {
+    let esc = |v: &str| -> String {
+        v.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&apos;")
+    };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\
+<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\
+  <Triggers>\r\
+    <CalendarTrigger>\r\
+      <StartBoundary>2027-01-01T00:00:00</StartBoundary>\r\
+      <Enabled>true</Enabled>\r\
+      <ScheduleByDay>\r\
+        <DaysInterval>1</DaysInterval>\r\
+      </ScheduleByDay>\r\
+    </CalendarTrigger>\r\
+  </Triggers>\r\
+  <Settings>\r\
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\
+    <StartWhenAvailable>true</StartWhenAvailable>\r\
+    <AllowHardTerminate>true</AllowHardTerminate>\r\
+    <ExecutionTimeLimit>PT10M</ExecutionTimeLimit>\r\
+  </Settings>\r\
+  <Actions Context=\"Author\">\r\
+    <Exec>\r\
+      <Command>{}</Command>\r\
+      <Arguments>--tes-diam</Arguments>\r\
+    </Exec>\r\
+  </Actions>\r\
+</Task>",
+        esc(jalur_exe)
+    )
 }
 
 /// Jalankan SATU putaran tes otomatis + kirim laporan Telegram.
@@ -66,28 +107,27 @@ pub fn jalankan_diam(state: &AppState) -> (usize, usize, usize, bool) {
 
 /* ================= Penjadwal Windows (schtasks) ================= */
 
-/// Daftarkan tugas harian jam JAM yang menjalankan mode diam.
-/// /F = tumpuk bila sudah ada (idempoten). Kembalikan baris perintah
-/// untuk ditampilkan di laporan balasan.
+/// Daftarkan tugas harian jam JAM yang menjalankan mode diam (lewat
+/// XML — lihat rakit_xml). /F = tumpuk bila sudah ada (idempoten).
+/// Kembalikan baris perintah untuk ditampilkan di laporan balasan.
 pub fn pasang() -> Result<String, String> {
     let exe = std::env::current_exe()
         .map_err(|e| format!("jalur aplikasi tidak terbaca: {}", e))?;
-    let tr = rakit_tr(&exe.to_string_lossy());
+    let xml = rakit_xml(&exe.to_string_lossy());
+    // Tulis XML sebagai UTF-16LE ber-BOM (format Task Scheduler).
+    let path_xml = std::env::temp_dir().join("npb-tes-malam.xml");
+    let mut data: Vec<u8> = Vec::from([0xFF, 0xFE]);
+    for u in xml.encode_utf16() {
+        data.extend_from_slice(&u.to_le_bytes());
+    }
+    std::fs::write(&path_xml, &data).map_err(|e| format!("gagal menulis XML tugas: {}", e))?;
+    let tn = NAMA_TUGAS.to_string();
+    let px = path_xml.to_string_lossy().to_string();
     let out = std::process::Command::new(bin_schtasks())
-        .args([
-            "/Create",
-            "/TN",
-            NAMA_TUGAS,
-            "/TR",
-            &tr,
-            "/SC",
-            "DAILY",
-            "/ST",
-            JAM,
-            "/F",
-        ])
+        .args(["/Create", "/TN", &tn, "/XML", &px, "/F"])
         .output()
         .map_err(|e| format!("gagal memanggil penjadwal Windows: {}", e))?;
+    let _ = std::fs::remove_file(&path_xml);
     if !out.status.success() {
         return Err(format!(
             "penjadwal menolak: {} {}",
@@ -96,8 +136,8 @@ pub fn pasang() -> Result<String, String> {
         ));
     }
     Ok(format!(
-        "schtasks /Create /TN \"{}\" /TR \"{}\" /SC DAILY /ST {} /F",
-        NAMA_TUGAS, tr, JAM
+        "schtasks /Create /TN \"{}\" /XML {} /F (harian jam {} — mode diam --tes-diam)",
+        NAMA_TUGAS, px, JAM
     ))
 }
 
@@ -133,12 +173,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_rakit_tr() {
-        // jalur dengan spasi harus DIKUTIP penuh + argumen mode diam
-        let tr = rakit_tr("C:\\Program Files\\NPB\\Bli.exe");
-        assert!(tr.starts_with("\"C:\\Program Files\\NPB\\Bli.exe\""));
-        assert!(tr.ends_with("--tes-diam"));
-        assert_eq!(tr, "\"C:\\Program Files\\NPB\\Bli.exe\" --tes-diam");
+    fn test_rakit_xml() {
+        // v3.24: tugas via XML — <Command> dan <Arguments> terpisah native
+        // (jalur berspasi aman tanpa kutip), StartWhenAvailable hidup.
+        let x = rakit_xml("C:\\Program Files\\NPB\\Bli.exe");
+        assert!(x.contains("<Command>C:\\Program Files\\NPB\\Bli.exe</Command>"));
+        assert!(x.contains("<Arguments>--tes-diam</Arguments>"));
+        assert!(x.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
+        assert!(x.contains("<DaysInterval>1</DaysInterval>"));
+        // karakter XML di-escape
+        let x2 = rakit_xml("C:\\A & B\\Bli.exe");
+        assert!(x2.contains("C:\\A &amp; B\\Bli.exe"));
     }
 
     #[test]

@@ -292,7 +292,7 @@ modul tercatat via proses dpddup NYATA 2x; ekspor 403 tanpa sesi /
 penanda saringan muncul, teks baris tetap terbaca) + unit
 src/api/diagnostik.rs (3 uji: saring heks/token, saring field JSON,
 parser baris log).
-Semua 36 suite (247 uji) wajib hijau sebelum rilis tiap batch.
+Semua 36 suite (250 uji) wajib hijau sebelum rilis tiap batch.
 Uji audit input-jahat permanen: tests/audit_flow.rs (v3.17.1 — 25
 probe: JSON rusak/null/array, tipe salah, NUL byte di path, nama file
 300 karakter, username 5000 karakter, body 100KB di endpoint ringan,
@@ -434,6 +434,28 @@ Pekerjaan lanjutan di luar blueprint tetap memakai pola batch ini
 (baru → BLUEPRINT-STATUS seksi 3).
 
 Riwayat batch terbaru:
+- v3.24 — PERBAIKAN LANJUTAN CRASH "MALAH LANGSUNG CLOSE SENDIRI"
+  (laporan pemilik setelah v3.23): DIUKUR alat ukur proses terpisah
+  (300 ribu PLU, VmHWM): baca file utuh = ±2x ukuran file per file;
+  v3.23 menambah MINOR mentah + LPP (±115 MB) DI AWAL proses minor —
+  padahal fallback itu tidak pernah dipakai modus minor/kdsb →
+  proses yang sudah di batas langsung mati. Perbaikan: (1) sumber
+  fallback frac-ONLY; (2) pembaca CSV file STREAMING baca_csv_file
+  (perubahan.rs: potongan 256 KB + dekode bertahap UTF-8/cp1252 —
+  keputusan mode dari file penuh via putaran validasi ringan; mesin
+  baris port persis CsvRowIter) menggantikan fs::read+decode_buf di
+  8 titik (prdDD x2, file H x2, h-1 x2, lookup, sumber x2); (3)
+  INTERN nilai kolom berulang (lokasi/ptag/type/qty_lpp/lpp/frac/
+  keterangan -> u32 per PLU; ±100 MB); Days offs u32->u16 (guard
+  60 KB); (4) penanda PERUBAHAN MULAI/SELESAI/GAGAL di log host
+  (error-log.txt — bukti titik terakhir bila masih mati); (5) tugas
+  tes malam via XML Task Scheduler (/TR kutipan rawan rusak:
+  <Command>+<Arguments> terpisah native; StartWhenAvailable). Hasil
+  ukur: minor 520->230 MB efektif (−56%), frac 437->251 (−43%);
+  golden PERUBAHAN + KKSO + EXP semuanya byte-identik. Uji: +3 unit
+  round-trip streaming (chunk 3/7/13/64/256KB, UTF-8 terbelah,
+  cp1252, BOM, CRLF/LF, tanpa-newline) + flow bagian C (minor tak
+  memuat sumber) + unit rakit_xml; tesmalam_flow XML.
 - v3.23 — PERBAIKAN CRASH "CLOSE SENDIRI" SAAT PROSES PERUBAHAN
   MINOR (laporan pemilik: "setiap proses perubahan minor aplikasi
   mengalami crash dan close sendiri"): frontend TIDAK LAGI mengirim

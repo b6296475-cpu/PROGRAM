@@ -411,19 +411,36 @@ pub(super) fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
         }
     };
 
-    // v3.23: sumber dari FOLDER (host membaca salinan slot SUMBER sendiri,
-    // streaming) — body permintaan jadi KECIL; map utuh lawas tetap
-    // diterima (kompatibel) bila sumberDariFolder tidak dikirim.
-    let (sumber_desc, sumber_qty) = if b.sumber_dari_folder {
+    // v3.24: sumber dari FOLDER hanya untuk FRAC — satu-satunya modus yang
+    // memakai fallback desc/qty (minor/kdsb tidak pernah membacanya; memuat
+    // MINOR/LPP utk minor/kdsb = ±115 MB sia-sia di awal proses = pemicu
+    // "malah langsung close sendiri" pada v3.23 — diukur alat ukur 300 ribu
+    // PLU). Map utuh lawas tetap diterima (kompatibel) bila penanda tidak
+    // dikirim.
+    let (sumber_desc, sumber_qty) = if b.sumber_dari_folder && b.mod_key == "frac" {
         let (d, q, _catatan) = crate::perubahan::baca_sumber_folder(&main);
         (d, q)
     } else {
         (b.sumber_desc, b.sumber_qty)
     };
-    let sumber_loaded = b.sumber_loaded || (b.sumber_dari_folder && !sumber_desc.is_empty());
+    let sumber_loaded = b.sumber_loaded
+        || (b.sumber_dari_folder && b.mod_key == "frac" && !sumber_desc.is_empty());
+
+    // v3.24: penanda proses di log HOST (error-log.txt) — bila aplikasi
+    // masih mati di tengah proses, log menyisakan titik terakhir yang
+    // tercatat (bukti diagnostik utk pemilik).
+    state.log_line(
+        "info",
+        &format!(
+            "PERUBAHAN {} MULAI (folder {} mode {})...",
+            b.mod_key,
+            folder_display_name(&main),
+            if b.folder_mode.is_empty() { "auto" } else { b.folder_mode.as_str() }
+        ),
+    );
 
     let inp = crate::perubahan::PerubahanInput {
-        mod_key: b.mod_key,
+        mod_key: b.mod_key.clone(),
         tanggal,
         main: &main,
         src: &src_dir,
@@ -438,8 +455,21 @@ pub(super) fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
     };
 
     let out = match crate::perubahan::run(&inp) {
-        Ok(o) => o,
+        Ok(o) => {
+            state.log_line(
+                "info",
+                &format!(
+                    "PERUBAHAN {} SELESAI: {} PLU, {} baris perubahan ({} detik).",
+                    b.mod_key, o.plu_count, o.final_count, o.total_time
+                ),
+            );
+            o
+        }
         Err(e) => {
+            state.log_line(
+                "warn",
+                &format!("PERUBAHAN {} GAGAL: {}", b.mod_key, e.message),
+            );
             return Reply::Json(
                 400,
                 json!({ "error": e.message, "code": "PerubahanError", "log": e.log }),

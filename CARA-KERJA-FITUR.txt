@@ -224,6 +224,18 @@ maupun FRAC. Bila folder data belum punya salinan slot MINOR/LPP
 (mis. folder data baru), fallback deskripsi/qty tidak terpakai -
 proses tetap jalan; upload ulang lewat SUMBER DATA sekali untuk
 membuat salinannya.
+v3.24 - PERBAIKAN LANJUTAN (laporan: "malah langsung close sendiri"):
+setelah diukur dengan alat ukur khusus (300 ribu PLU), proses masih
+menahan file utuh di memori dan v3.23 malah menambah beban awal.
+Kini: semua file CSV (prdDD, MINOR, LPP, file H) dibaca SEDIKIT
+DEMI SEDIKIT langsung dari disk (tak pernah dimuat utuh); data
+kolom yang berulang antar-PLU disimpan satu kali saja (intern);
+fallback SUMBER hanya dimuat untuk proses FRAC (minor/kdsb tidak
+pernah memakainya). Puncak memori proses minor turun ±56 persen
+(dari 520 MB ke ±230 MB pada 300 ribu PLU) dan hasil laporan TIDAK
+berubah satu byte (dijaga golden-vector). Log aplikasi kini juga
+mencatat "PERUBAHAN MULAI/SELESAI" supaya bila masih ada masalah,
+titik terakhir proses terlihat di log.
 
 10. ID DPD DOUBLE - MONITORING PER LINE
 ---------------------------------------
