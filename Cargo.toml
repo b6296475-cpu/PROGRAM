@@ -114,7 +114,7 @@ name = "bli"
 # v3.21: laporan ITB gross terformat, depo DRY, LOKASI urut A-Z;
 # v3.20: deteksi TRNH bulanan; v3.19: sumber TRNH1 awalan TRNH; v3.18:
 # tes otomatis harian + laporan Telegram.)
-version = "3.25.0"
+version = "3.25.1"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
