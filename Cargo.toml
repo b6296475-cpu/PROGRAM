@@ -1,5 +1,13 @@
 [package]
 name = "bli"
+# v3.25.3 (revisi tampilan, klarifikasi pemilik 2027-01-02: "hanya kolom
+# luar saja yang diberi liquid glass, yang dalam jangan"): liquid glass
+# HANYA kotak pembungkus luar (.card, kartu MENU UTAMA .npbFeat, kartu
+# login/modal dengan blur) — SEMUA elemen dalam kartu (kartu statistik,
+# chip status SLOT FILE .cpStat, pil, aturan, catatan, status, tabel,
+# isian, panel) kembali ke tampilan normal v3.24; teks kecil tetap polos
+# tanpa gelembung (v3.25.2); wallpaper tetap perredup. Dijaga uji statis
+# tests/frontend_scope.rs (uji_liquid_glass_dan_salin_pbro).
 # v3.25.2 (revisi tampilan, permintaan pemilik 2027-01-02): teks kecil/
 # tidak penting (.pill/.rule/.note/.status) TIDAK lagi diberi gelembung
 # kaca — kembali polos ala v3.24 ("kolom teks kecil diberi gelembung
@@ -122,7 +130,7 @@ name = "bli"
 # v3.21: laporan ITB gross terformat, depo DRY, LOKASI urut A-Z;
 # v3.20: deteksi TRNH bulanan; v3.19: sumber TRNH1 awalan TRNH; v3.18:
 # tes otomatis harian + laporan Telegram.)
-version = "3.25.2"
+version = "3.25.3"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

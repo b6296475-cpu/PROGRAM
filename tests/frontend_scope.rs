@@ -28,9 +28,12 @@
 //      dihormati); ganti sandi punya cadangan setara.
 //   E. (v3.25+) LIQUID GLASS + SALIN TEKS HANYA PBRO + PERFORMA + TAMPILAN:
 //      blok <style id="npbGlass"> wajib ada dan memuat (1) material kaca
-//      untuk bilah BESAR pada kotak, (1b) teks KECIL (pil/aturan/catatan/
-//      status) TANPA gelembung kaca — kembali polos ala v3.24 (revisi
-//      pemilik v3.25.2), (2) user-select:none global, (3) user-select:text
+//      HANYA untuk KOTAK LUAR (.card/.npbFeat/login/modal — klarifikasi
+//      pemilik v3.25.3: "hanya kolom luar saja yang diberi liquid glass,
+//      yang dalam jangan"); (1b) elemen DALAM kartu (chip .cpStat, kartu
+//      statistik, tabel, isian, panel) TIDAK boleh disentuh kaca;
+//      (1c) teks KECIL (pil/aturan/catatan/status) TANPA gelembung — polos
+//      (v3.25.2), (2) user-select:none global, (3) user-select:text
 //      HANYA untuk #pbroResults — seleksi teks di luar PBRO tidak boleh
 //      diaktifkan kembali, (4) PERFORMA: backdrop-filter pada elemen STATIS
 //      dalam aliran gulir DILARANG (laporan pemilik "aplikasi terasa berat":
@@ -291,13 +294,18 @@ fn uji_login_cadangan_lokal() {
 
 /// v3.25 (permintaan pemilik 2027-01-02) — LIQUID GLASS + SALIN TEKS
 /// HANYA PBRO + PERFORMA (revisi "aplikasi terasa berat") + TAMPILAN
-/// (revisi v3.25.2: "kolom teks kecil diberi gelembung keliatan aneh;
-/// background terlalu menyala tidak elegan").
+/// (v3.25.2: "kolom teks kecil diberi gelembung keliatan aneh; background
+/// terlalu menyala tidak elegan"; v3.25.3: "hanya kolom luar saja yang
+/// diberi liquid glass, yang dalam jangan" — chip status SLOT FILE).
 /// Menjaga invariant desain DAN invariant performa:
-/// (1) blok <style id="npbGlass"> ada; bilah BESAR pada kotak berbahan
-///     material kaca (isian tembus + tepi terang + kilau specular);
-/// (1b) teks KECIL (pil/aturan/catatan/status) TANPA gelembung kaca —
-///     kembali polos ala v3.24; wallpaper warna perredup/di-pertemangkan;
+/// (1) blok <style id="npbGlass"> ada; material kaca HANYA pada KOTAK
+///     LUAR: .card (pembungkus fitur), .npbFeat (kartu menu utama),
+///     kartu login/modal (blur);
+/// (1b) elemen DALAM kartu TIDAK boleh kaca — chip .cpStat (SLOT FILE)
+///     tidak boleh muncul di blok ini sama sekali; material kaca tidak
+///     boleh menyelektor elemen dalam (.stat/.percentCard/.drop/.tablewrap/
+///     .cpPanel/.cpLog/.cpLogWrap/isian);
+/// (1c) teks KECIL (pil/aturan/catatan/status) TANPA gelembung — polos;
 /// (2) wallpaper warna = SATU lapisan body::before position:fixed yang
 ///     terkomposit sekali — bukan latar body terkunci-gulir;
 /// (3) backdrop-filter HANYA pada lapisan melayang (kartu login/modal)
@@ -316,33 +324,51 @@ fn uji_liquid_glass_dan_salin_pbro() {
         .and_then(|s| s.split("</style>").next())
         .expect("blok <style id=\"npbGlass\"> harus ada di INDEX_HTML (v3.25)");
 
-    // (1) material kaca untuk bilah BESAR pada kotak (satu grup gabungan)
+    // (1) material kaca HANYA untuk KOTAK LUAR: .card + .npbFeat
+    //     (klarifikasi pemilik v3.25.3: "hanya kolom luar saja yang
+    //     diberi liquid glass, yang dalam jangan")
     assert!(
-        glass.contains(".drop,.tablewrap,.cpLogWrap,.stat,.percentCard,input[type=search],.dateInput,.dateSelect,.cpPanel,.cpStat,.cpLog{"),
-        "bilah besar pada kotak (drop/tabel/log/statistik/isian/panel cp) wajib satu grup material kaca"
+        glass.contains(".card{background:linear-gradient(165deg,rgba(255,255,255,"),
+        "kotak luar .card (pembungkus fitur) wajib berbahan kaca dengan kilau gradasi"
+    );
+    assert!(
+        glass.contains(".npbFeat{background:linear-gradient(160deg,rgba(255,255,255,"),
+        "kotak luar .npbFeat (kartu MENU UTAMA) wajib berbahan kaca"
     );
 
-    // (1b) v3.25.2: teks KECIL (pil/aturan/catatan/status) TANPA gelembung
-    //      kaca — dikeluarkan dari grup material; kembali polos ala v3.24
-    //      (revisi pemilik: "kolom teks kecil diberi gelembung keliatan aneh")
-    let baris_material = glass
-        .lines()
-        .find(|l| l.contains(".drop,.tablewrap,.cpLogWrap"))
-        .expect("baris grup material kaca harus ada");
-    for kecil in [".rule", ".pill", ".note", ".status"] {
+    // (1b) elemen DALAM kartu TIDAK boleh kaca: tidak ada baris gaya
+    //      (non-komentar) yang menyelektor elemen dalam dengan material
+    //      kaca (gradasi kaca putih) — termasuk chip status SLOT FILE
+    //      .cpStat yang sama sekali tidak boleh muncul di blok ini.
+    let mut dalam_komentar = false;
+    for l in glass.lines() {
+        if dalam_komentar {
+            if l.contains("*/") { dalam_komentar = false; }
+            continue;
+        }
+        let t = l.trim_start();
+        if t.starts_with("/*") {
+            if !l.contains("*/") { dalam_komentar = true; }
+            continue;
+        }
         assert!(
-            !baris_material.contains(kecil),
-            "elemen teks kecil {} tidak boleh diberi gelembung kaca (revisi pemilik v3.25.2) — keluarkan dari grup material",
-            kecil
+            !l.contains(".cpStat"),
+            "chip status SLOT FILE .cpStat TIDAK boleh diberi gaya kaca apa pun (laporan pemilik v3.25.3: chip dalam kartu jangan kaca) — baris: {}",
+            t
         );
+        if l.contains("linear-gradient(16") && l.contains("rgba(255,255,255,") {
+            assert!(
+                l.contains(".card{") || l.contains(".npbFeat") || l.contains("#npbGate"),
+                "material kaca (gradasi kaca putih) hanya boleh untuk KOTAK LUAR (.card/.npbFeat/login) — baris melanggar: {}",
+                t
+            );
+        }
     }
+
+    // (1c) teks KECIL tetap polos tanpa gelembung (v3.25.2)
     assert!(
         glass.contains(".pill,.rule{background:transparent;border:0;box-shadow:none"),
         "teks kecil (pil/aturan) wajib dinetralkan total — polos tanpa kotak/latar (revisi pemilik v3.25.2: gelembung pada teks kecil terlihat aneh)"
-    );
-    assert!(
-        glass.contains(".card{background:linear-gradient(165deg,rgba(255,255,255,"),
-        "kotak utama (.card) ikut berbahan kaca dengan kilau gradasi"
     );
 
     // (2) wallpaper: lapisan body::before position:fixed (dicat SEKALI,
