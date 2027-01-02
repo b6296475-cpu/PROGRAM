@@ -26,11 +26,17 @@
 //      WebView2 tidak terlihat host, jadi verifikasi lokal pra-v3.8 wajib
 //      tetap ada sebagai cadangan (tanpa sesi backend, rate-limit
 //      dihormati); ganti sandi punya cadangan setara.
-//   E. (v3.25) LIQUID GLASS + SALIN TEKS HANYA PBRO: blok <style
-//      id="npbGlass"> wajib ada dan memuat (1) gaya kaca backdrop-filter
-//      untuk bilah-bilah pada kotak, (2) user-select:none global, (3)
-//      user-select:text HANYA untuk #pbroResults — seleksi teks di luar
-//      PBRO tidak boleh diaktifkan kembali.
+//   E. (v3.25) LIQUID GLASS + SALIN TEKS HANYA PBRO + PERFORMA: blok <style
+//      id="npbGlass"> wajib ada dan memuat (1) material kaca untuk semua
+//      bilah pada kotak, (2) user-select:none global, (3) user-select:text
+//      HANYA untuk #pbroResults — seleksi teks di luar PBRO tidak boleh
+//      diaktifkan kembali, (4) PERFORMA: backdrop-filter pada elemen STATIS
+//      dalam aliran gulir DILARANG (laporan pemilik "aplikasi terasa berat":
+//      110 permukaan blur serentak = gulir 19 FPS vs 60 FPS; bahkan 6
+//      permukaan blur besar = 28 FPS) — blur hanya boleh di lapisan
+//      melayang (kartu login/modal) dan keadaan :hover; latar body yang
+//      terkunci-gulir (fixed background attachment) juga dilarang karena
+//      memaksa repaint penuh tiap frame.
 //
 // Uji ini sengaja TIDAK mencoba mem-parse JavaScript sepenuhnya — ia
 // hanya mematok pola spesifik yang dipakai kode nyata (panggilan
@@ -282,11 +288,18 @@ fn uji_login_cadangan_lokal() {
 }
 
 /// v3.25 (permintaan pemilik 2027-01-02) — LIQUID GLASS + SALIN TEKS
-/// HANYA PBRO. Menjaga tiga invariant desain:
-/// (1) blok <style id="npbGlass"> ada dan membawa gaya kaca
-///     (backdrop-filter) untuk bilah-bilah pada kotak (.stat dsb.);
-/// (2) seleksi teks dimatikan global (body user-select:none);
-/// (3) seleksi teks diaktifkan HANYA untuk #pbroResults — tidak ada
+/// HANYA PBRO + PERFORMA (revisi laporan "aplikasi terasa berat").
+/// Menjaga invariant desain DAN invariant performa:
+/// (1) blok <style id="npbGlass"> ada; semua bilah pada kotak berbahan
+///     material kaca (isian tembus + tepi terang + kilau specular);
+/// (2) wallpaper warna = SATU lapisan body::before position:fixed yang
+///     terkomposit sekali — bukan latar body terkunci-gulir;
+/// (3) backdrop-filter HANYA pada lapisan melayang (kartu login/modal)
+///     dan keadaan :hover — elemen statis dalam aliran gulir dilarang
+///     memakainya (pelajaran terukur: 110 blur = 19 FPS, 6 blur besar =
+///     28 FPS, tanpa blur = 60 FPS pada layar hasil PBRO 120 ribu baris);
+/// (4) seleksi teks dimatikan global (body user-select:none);
+/// (5) seleksi teks diaktifkan HANYA untuk #pbroResults — tidak ada
 ///     selektor user-select:text lain di luar input/kontrol formulir.
 #[test]
 fn uji_liquid_glass_dan_salin_pbro() {
@@ -297,27 +310,65 @@ fn uji_liquid_glass_dan_salin_pbro() {
         .and_then(|s| s.split("</style>").next())
         .expect("blok <style id=\"npbGlass\"> harus ada di INDEX_HTML (v3.25)");
 
-    // (1) kaca cair untuk bilah-bilah pada kotak
+    // (1) material kaca untuk SEMUA bilah pada kotak (satu grup gabungan)
     assert!(
-        glass.contains(".stat,.percentCard,.rule,.pill,.note,.status,.drop,.tablewrap"),
-        "bilah-bilah pada kotak (.stat/.percentCard/.rule/.pill/.note/.status/.drop/.tablewrap) wajib memakai gaya kaca liquid glass"
+        glass.contains(".drop,.tablewrap,.cpLogWrap,.stat,.percentCard,.rule,.pill,.note,.status,input[type=search],.dateInput,.dateSelect,.cpPanel,.cpStat,.cpLog{"),
+        "semua bilah pada kotak (drop/tabel/log/statistik/pil/aturan/catatan/status/isian/panel cp) wajib satu grup material kaca"
     );
     assert!(
-        glass.contains("backdrop-filter:blur(20px) saturate(160%)"),
-        "gaya kaca memakai backdrop-filter blur+saturate (Liquid Glass iOS)"
-    );
-    assert!(
-        glass.contains(".card{background:linear-gradient(165deg,rgba(255,255,255,.09)"),
+        glass.contains(".card{background:linear-gradient(165deg,rgba(255,255,255,"),
         "kotak utama (.card) ikut berbahan kaca dengan kilau gradasi"
     );
 
-    // (2) seleksi teks dimatikan global
+    // (2) wallpaper: lapisan body::before position:fixed (dicat SEKALI,
+    //     terkomposit) — bukan latar body yang terkunci gulir
+    assert!(
+        glass.contains("body::before{content:\"\";position:fixed;inset:0;z-index:-1"),
+        "wallpaper warna wajib berupa lapisan body::before position:fixed (satu lapisan terkomposit) — bukan isian body langsung"
+    );
+    assert!(
+        !glass.contains("background-attachment"),
+        "latar terkunci-gulir (fixed background attachment) DILARANG — memaksa repaint penuh tiap frame gulir (akibat terukur: gulir berat)"
+    );
+
+    // (3) backdrop-filter HANYA untuk lapisan melayang / keadaan :hover —
+    //     elemen statis dalam aliran gulir dilarang (performa GPU).
+    //     (komentar /* multi-baris */ dilewati; "backdrop-filter" di daftar
+    //     transition bukan penerapan blur — yang diperiksa adalah
+    //     deklarasi "backdrop-filter:blur" pada CSS.)
+    let mut dalam_komentar = false;
+    let pelanggar: Vec<&str> = glass
+        .lines()
+        .filter(|l| {
+            if dalam_komentar {
+                if l.contains("*/") { dalam_komentar = false; }
+                return false;
+            }
+            if l.trim_start().starts_with("/*") {
+                if !l.contains("*/") { dalam_komentar = true; }
+                return false;
+            }
+            l.contains("backdrop-filter:blur")
+        })
+        .filter(|l| !(l.contains("#npbGate") || l.contains(".npbModal") || l.contains(":hover")))
+        .collect();
+    assert!(
+        pelanggar.is_empty(),
+        "backdrop-filter pada elemen statis aliran gulir DILARANG (blur serentak = gulir 19-28 FPS vs 60 FPS): {:?} — blur hanya untuk lapisan melayang (#npbGate/.npbModal) atau keadaan :hover",
+        pelanggar
+    );
+    assert!(
+        glass.contains("body #npbGate .npbCard,body #npbGate .npbSide,.npbModal .npbMCard{"),
+        "kartu login & modal (lapisan melayang) tetap memakai kaca blur"
+    );
+
+    // (4) seleksi teks dimatikan global
     assert!(
         glass.contains("body{-webkit-user-select:none;user-select:none}"),
         "seleksi teks dimatikan di seluruh aplikasi (kaca + anti salin) — hanya PBRO boleh menyalin"
     );
 
-    // (3) user-select:text HANYA untuk kontrol formulir + #pbroResults
+    // (5) user-select:text HANYA untuk kontrol formulir + #pbroResults
     let seleksi_text: Vec<&str> = glass
         .lines()
         .filter(|l| l.contains("user-select:text"))

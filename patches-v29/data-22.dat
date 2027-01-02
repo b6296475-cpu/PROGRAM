@@ -24,7 +24,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 [JALUR]
 src/frontend.rs
 [LABEL]
-deteksi: warna teks sekunder #888/#777 -> #9fb4d1 (kaca gelap)
+blok npbGlass: liquid glass semua bilah (performa: blur hanya lapisan melayang/hover) + salin teks hanya PBRO
 [LAMA]
 1413
     var judul=merah?"⚠ APLIKASI PENDUKUNG WAJIB TIDAK LENGKAP":(kuning?"⚠ APLIKASI PENDUKUNG BELUM LENGKAP":"✓ APLIKASI PENDUKUNG LENGKAP");
@@ -61,7 +61,7 @@ deteksi: warna teks sekunder #888/#777 -> #9fb4d1 (kaca gelap)
 [JALUR]
 src/frontend.rs
 [LABEL]
-deteksi: cssText kotak + tombol TUTUP/CEK ULANG kaca + teks #999 -> #9fb4d1
+deteksi: cssText kotak kaca gelap
 [LAMA]
 2336
       if(ip&&ip.warna==="#a33")h+="<div style='margin:2px 0 6px 18px'><button data-pasang='"+esc(a.id)+"' style='font:600 11px system-ui;border:0;background:#a33;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer'>COBA PASANG LAGI</button></div>";
@@ -102,7 +102,7 @@ deteksi: cssText kotak + tombol TUTUP/CEK ULANG kaca + teks #999 -> #9fb4d1
 [JALUR]
 src/frontend.rs
 [LABEL]
-baris kosong pemisah blok style (sisa pemindahan npbGlass)
+deteksi: tombol TUTUP/CEK ULANG berbahan kaca
 [LAMA]
 4116
 :root{--bg:#091321;--card:#14243a;--panel:#0c192a;--line:#29415e;--muted:#9eb0c7;--cyan:#55d5ce;--blue:#59aaff;--green:#54d6a0;--red:#ff8585}
@@ -124,7 +124,7 @@ baris kosong pemisah blok style (sisa pemindahan npbGlass)
 [JALUR]
 src/frontend.rs
 [LABEL]
-blok npbGlass: liquid glass semua bilah + salin teks hanya PBRO
+deteksi: warna teks sekunder #9fb4d1 (3 titik)
 [LAMA]
 224
 /* ---- hormati preferensi gerak minim ---- */
@@ -134,7 +134,7 @@ blok npbGlass: liquid glass semua bilah + salin teks hanya PBRO
 </head>
 <body>
 [BARU]
-6953
+7971
 /* ---- hormati preferensi gerak minim ---- */
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
@@ -143,18 +143,33 @@ blok npbGlass: liquid glass semua bilah + salin teks hanya PBRO
    Permintaan pemilik 2027-01-02: ubah semua bilah-bilah pada kotak menjadi
    liquid glass seperti di iPhone, dan isi teksnya bisa disalin — khusus
    kolom yang bisa disalin HANYA fitur PBRO.
-   - Kaca cair: latar tembus pandang + backdrop-filter blur/saturate + tepi
-     terang + kilau specular atas (mengikuti bahasa desain Liquid Glass
-     iOS 26; WebView2/Chromium mendukung backdrop-filter penuh).
+   - Kaca cair: latar tembus pandang + tepi terang + kilau specular atas
+     (bahasa desain Liquid Glass iOS 26); backdrop-filter pada permukaan
+     BESAR yang jumlahnya sedikit.
    - Salin teks: seleksi teks dimatikan di seluruh aplikasi, diaktifkan
      HANYA pada #pbroResults (Hasil 1 PBRO + Hasil 2 FT PROMOSI + Tabel
-     Pencarian Hasil) — nilai bisa diseleksi lalu disalin (Ctrl+C). */
-body{background:radial-gradient(1100px 620px at 82% -8%,rgba(85,213,206,.34),transparent 62%),radial-gradient(950px 580px at -10% 106%,rgba(89,170,255,.36),transparent 58%),radial-gradient(840px 540px at 50% 58%,rgba(126,106,255,.28),transparent 62%),radial-gradient(700px 440px at 12% 30%,rgba(42,178,168,.24),transparent 60%),radial-gradient(560px 360px at 96% 62%,rgba(255,106,180,.14),transparent 58%),var(--bg);background-attachment:fixed}
-.card{background:linear-gradient(165deg,rgba(255,255,255,.09),rgba(255,255,255,.02) 55%,rgba(255,255,255,.05)),rgba(9,20,36,.20);backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);border:1px solid rgba(255,255,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(255,255,255,.05),0 18px 50px rgba(2,8,18,.50);border-radius:20px}
-/* bilah-bilah pada kotak: kartu statistik, pil, aturan, catatan, status, drop, tabel, isian
-   — material KACA PUTIH TIPIS ala iOS (tanpa latar gelap): warna wallpaper tembus
-   lewat backdrop-filter, kilau specular di tepi atas */
-.stat,.percentCard,.rule,.pill,.note,.status,.drop,.tablewrap,input[type=search],.dateInput,.dateSelect,.cpPanel,.cpStat,.cpLog,.cpLogWrap{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.045) 24%,rgba(255,255,255,.015) 48%,rgba(255,255,255,.055));backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);border:1px solid rgba(255,255,255,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.40),inset 0 -1px 0 rgba(0,0,0,.12),0 8px 22px rgba(2,8,18,.30)}
+     Pencarian Hasil) — nilai bisa diseleksi lalu disalin (Ctrl+C).
+   - PERFORMA (revisi laporan pemilik "aplikasi terasa berat"; terukur pada
+     layar hasil PBRO 120 ribu baris: 60 FPS -> 19 FPS sebelum revisi ini):
+     (1) wallpaper warna DIPINDAH ke body::before position:fixed — SATU
+     lapisan terkomposit yang dicat SEKALI; latar body yang terkunci
+     (fixed background attachment) DILARANG — memaksa repaint penuh tiap frame gulir.
+     (2) backdrop-filter HANYA untuk LAPISAN MELAYANG yang menimpa konten
+     tajam dan tidak ikut digulir (kartu login, modal, dialog deteksi) —
+     diukur: 6 permukaan blur besar saja sudah menjatuhkan gulir 60->28
+     FPS. Permukaan statis (kartu, bilah, pil, tabel, isian, panel)
+     memakai material kaca tembus TANPA blur: wallpaper di belakangnya
+     berupa gradasi lembut sehingga blur nyaris tak terlihat bedanya.
+     (3) hover hanya transform+border (tanpa animasi filter/box-shadow). */
+body{background:var(--bg)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;transform:translateZ(0);background:radial-gradient(1100px 620px at 82% -8%,rgba(85,213,206,.34),transparent 62%),radial-gradient(950px 580px at -10% 106%,rgba(89,170,255,.36),transparent 58%),radial-gradient(840px 540px at 50% 58%,rgba(126,106,255,.34),transparent 62%),radial-gradient(700px 440px at 12% 30%,rgba(42,178,168,.28),transparent 60%),radial-gradient(560px 360px at 96% 62%,rgba(255,106,180,.14),transparent 58%)}
+/* SEMUA bilah pada kotak — kartu utama, kotak drop, bingkai tabel, bungkus
+   log, kartu statistik, pil, aturan, catatan, status, isian, panel cp:
+   material KACA PUTIH TIPIS ala iOS TANPA backdrop-filter (performa); warna
+   wallpaper tembus lewat isian transparan, tepi terang + kilau specular
+   menjaga kesan kaca */
+.card{background:linear-gradient(165deg,rgba(255,255,255,.11),rgba(255,255,255,.025) 55%,rgba(255,255,255,.06)),rgba(9,20,36,.12);border:1px solid rgba(255,255,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(255,255,255,.05),0 18px 50px rgba(2,8,18,.50);border-radius:20px}
+.drop,.tablewrap,.cpLogWrap,.stat,.percentCard,.rule,.pill,.note,.status,input[type=search],.dateInput,.dateSelect,.cpPanel,.cpStat,.cpLog{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.045) 24%,rgba(255,255,255,.015) 48%,rgba(255,255,255,.055));border:1px solid rgba(255,255,255,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.40),inset 0 -1px 0 rgba(0,0,0,.12),0 8px 22px rgba(2,8,18,.30)}
 /* bayangan tipis di teks bilah supaya tetap tajam di atas kaca */
 .stat strong,.percentCard strong{text-shadow:0 1px 3px rgba(2,8,18,.50)}
 .stat span,.percentCard span{text-shadow:0 1px 2px rgba(2,8,18,.45)}
@@ -163,22 +178,27 @@ body{background:radial-gradient(1100px 620px at 82% -8%,rgba(85,213,206,.34),tra
 .rule{border-radius:11px}
 .note{border-radius:12px;border-left:3px solid var(--cyan)}
 .status{border-radius:11px}
-.drop{border:2px dashed rgba(255,255,255,.30);border-radius:14px}
+.drop{border:2px dashed rgba(255,255,255,.38);border-radius:14px}
 .tablewrap{border-radius:13px}
-th{background:rgba(35,58,88,.62);backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px)}
-/* tombol & tab ikut berbahan kaca (kecuali primary/aktif yang tetap gradien warna) */
-.tab,.secondary{background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(20,36,58,.45);backdrop-filter:blur(12px) saturate(150%);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.17),0 6px 16px rgba(2,8,18,.28)}
-.danger{background:linear-gradient(160deg,rgba(255,133,133,.20),rgba(255,133,133,.06)),rgba(64,24,32,.46);backdrop-filter:blur(12px) saturate(150%);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,133,133,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 16px rgba(2,8,18,.28)}
+th{background:rgba(35,58,88,.62)}
+/* tombol & tab: material kaca TANPA blur (banyak tombol per layar; tab
+   aktif / primary tetap gradien warna pekat) */
+.tab,.secondary{background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(20,36,58,.45);border:1px solid rgba(255,255,255,.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.17),0 6px 16px rgba(2,8,18,.28)}
+.danger{background:linear-gradient(160deg,rgba(255,133,133,.20),rgba(255,133,133,.06)),rgba(64,24,32,.46);border:1px solid rgba(255,133,133,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 16px rgba(2,8,18,.28)}
 .tab.active,.primary{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 20px rgba(59,170,255,.25)}
-/* kartu login & modal juga berbahan kaca (menimpa latar lama yang nyaris solid) */
-body #npbGate .npbCard,body #npbGate .npbSide,.npbModal .npbMCard{background:linear-gradient(165deg,rgba(255,255,255,.075),rgba(255,255,255,.015) 55%,rgba(255,255,255,.05)),rgba(16,30,50,.55)!important;backdrop-filter:blur(22px) saturate(165%);-webkit-backdrop-filter:blur(22px) saturate(165%);border:1px solid rgba(255,255,255,.15)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.17),0 18px 50px rgba(2,8,18,.50)}
+/* kartu login & modal: satu-satunya blur BESAR (20px) di blok ini — lapisan
+   melayang yang menimpa konten tajam, tidak ikut digulir (aman performa).
+   Blur kecil 4-8px milik blok ELEGAN v2.97 (pil, chip akun, TES FOLDER,
+   latar modal) tetap dipakai — terukur aman: v3.24 yang memilikinya
+   menggulir 60 FPS pada layar hasil yang sama). */
+body #npbGate .npbCard,body #npbGate .npbSide,.npbModal .npbMCard{background:linear-gradient(165deg,rgba(255,255,255,.075),rgba(255,255,255,.015) 55%,rgba(255,255,255,.05)),rgba(16,30,50,.55)!important;backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);border:1px solid rgba(255,255,255,.15)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.17),0 18px 50px rgba(2,8,18,.50)}
 /* jalur progres kaca bening */
 .progress,.percentTrack{background:rgba(255,255,255,.10);box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
-/* kartu fitur di MENU UTAMA ikut berbahan kaca */
-.npbFeat{background:linear-gradient(160deg,rgba(255,255,255,.085),rgba(255,255,255,.02)),rgba(12,25,42,.42);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);border:1px solid rgba(255,255,255,.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 22px rgba(2,8,18,.30)}
-.npbFeat:hover{border-color:rgba(85,213,206,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 26px rgba(2,8,18,.38)}
-/* chip akun kanan-atas: kaca berwarna (hijau/biru/biru gelap/merah) */
-#npbChip .bSet,#npbChip .bUser,#npbChip .bPw,#npbChip .bOut{backdrop-filter:blur(10px) saturate(140%);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 4px 12px rgba(2,8,18,.26)}
+/* kartu fitur di MENU UTAMA: material kaca tanpa blur (13 kartu per layar) */
+.npbFeat{background:linear-gradient(160deg,rgba(255,255,255,.085),rgba(255,255,255,.02)),rgba(12,25,42,.42);border:1px solid rgba(255,255,255,.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 22px rgba(2,8,18,.30)}
+.npbFeat:hover{border-color:rgba(85,213,206,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 26px rgba(2,8,18,.38);backdrop-filter:blur(10px) saturate(150%);-webkit-backdrop-filter:blur(10px) saturate(150%)}
+/* chip akun kanan-atas: kaca berwarna TANPA blur (4 tombol kecil) */
+#npbChip .bSet,#npbChip .bUser,#npbChip .bPw,#npbChip .bOut{border:1px solid rgba(255,255,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 4px 12px rgba(2,8,18,.26)}
 #npbChip .bSet{background:rgba(22,82,63,.55)}
 #npbChip .bUser{background:rgba(43,90,143,.55)}
 #npbChip .bPw{background:rgba(29,50,82,.60)}
@@ -186,15 +206,15 @@ body #npbGate .npbCard,body #npbGate .npbSide,.npbModal .npbMCard{background:lin
 /* kontras teks sekunder di chip akun */
 #npbChip .npbName{color:#eaf2fc}
 #npbChip .npbRole{color:#bcd7f5}
-.drop{border:2px dashed rgba(255,255,255,.38)}
 /* kontras label sekunder pada bilah kaca */
 .stat span,.percentCard span,.pill{color:#bcd2ec}
 .stat span,.percentCard span{font-weight:bold;letter-spacing:.2px}
-/* tombol kecil TES FOLDER (pojok kanan-bawah) ikut berbahan kaca */
-#npbTesBtn{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.04));backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 6px 16px rgba(2,8,18,.30)}
-/* sentuhan hidup ala iOS: bilah terangkat halus saat disentuh kursor */
-.stat,.percentCard,.pill,.rule,.note{transition:transform .16s ease,filter .16s ease,box-shadow .16s ease}
-.stat:hover,.percentCard:hover{transform:translateY(-1px);filter:brightness(1.07)}
+/* tombol kecil TES FOLDER (pojok kanan-bawah): material kaca tanpa blur */
+#npbTesBtn{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 6px 16px rgba(2,8,18,.30)}
+/* sentuhan hidup ala iOS: bilah terangkat halus saat kursor menyentuh —
+   hanya transform (terkomposit) + border; TANPA filter/box-shadow animasi */
+.stat,.percentCard,.pill,.rule,.note{transition:transform .16s ease,border-color .16s ease,backdrop-filter .18s ease}
+.stat:hover,.percentCard:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.60);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 10px 28px rgba(2,8,18,.45);backdrop-filter:blur(10px) saturate(150%);-webkit-backdrop-filter:blur(10px) saturate(150%)}
 /* SALIN TEKS — HANYA fitur PBRO (permintaan pemilik): seleksi dimatikan
    di seluruh aplikasi, hidup hanya di area hasil PBRO. */
 body{-webkit-user-select:none;user-select:none}

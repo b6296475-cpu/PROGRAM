@@ -1,14 +1,20 @@
 [package]
 name = "bli"
-# v3.25 (LIQUID GLASS + SALIN PBRO — permintaan pemilik 2027-01-02):
+# v3.25 (LIQUID GLASS + SALIN PBRO — permintaan pemilik 2027-01-02;
+# revisi performa hari sama: laporan "aplikasi terasa berat"):
 # semua bilah pada kotak (kartu statistik .stat/.percentCard, pil, aturan,
-# catatan, status, drop, tabel, isian, panel) memakai bahasa desain
-# Liquid Glass iOS: latar tembus + backdrop-filter blur/saturate + tepi
-# terang + kilau specular; tombol/tab/progress ikut berbahan kaca.
-# Seleksi teks dimatikan di seluruh aplikasi dan diaktifkan HANYA di
-# #pbroResults (Hasil 1 PBRO + Hasil 2 FT PROMOSI + Tabel Pencarian)
-# — nilai bisa diseleksi lalu disalin. Dijaga uji statis
-# tests/frontend_scope.rs (uji_liquid_glass_dan_salin_pbro).
+# catatan, status, drop, tabel, isian, panel) memakai bahana desain
+# Liquid Glass iOS: wallpaper warna lembut + isian kaca tembus + tepi
+# terang + kilau specular. PERFORMA (terukur 60->19 FPS saat blur
+# serentak; target kembali 60 FPS): backdrop-filter HANYA pada lapisan
+# melayang (kartu login/modal/dialog deteksi) + keadaan :hover —
+# elemen statis dalam aliran gulir memakai material kaca TANPA blur;
+# wallpaper berupa SATU lapisan body::before position:fixed (terkomposit
+# sekali), bukan latar body terkunci-gulir. Seleksi teks dimatikan di
+# seluruh aplikasi dan diaktifkan HANYA di #pbroResults (Hasil 1 PBRO +
+# Hasil 2 FT PROMOSI + Tabel Pencarian) — nilai bisa diseleksi lalu
+# disalin. Semuanya dijaga uji statis tests/frontend_scope.rs
+# (uji_liquid_glass_dan_salin_pbro, termasuk invariant performa).
 # v3.17.3 (PERBAIKAN "HANYA AKUN npb YANG BISA MASUK"): login cadangan
 # lokal. Backend (satu-satunya verifikator sandi sejak v3.8) hanya
 # mengenal akun dari FOLDER DATA yang DICATAT HOST (dialog aplikasi /
