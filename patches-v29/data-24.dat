@@ -1,0 +1,178 @@
+[JALUR]
+src/frontend.rs
+[LABEL]
+meta npb-version v3.25.1 -> v3.25.2
+[LAMA]
+368
+pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta name="npb-version" content="v3.25.1">
+<script id="npbNative">
+/* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
+   Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
+[BARU]
+368
+pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta name="npb-version" content="v3.25.2">
+<script id="npbNative">
+/* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
+   Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+npbGlass: judul blok v3.25.2 + catatan revisi tampilan
+[LAMA]
+471
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+<style id="npbGlass">
+/* ====== v3.25.1 LIQUID GLASS (gaya iPhone) — semua bilah pada kotak + SALIN TEKS ======
+   Permintaan pemilik 2027-01-02: ubah semua bilah-bilah pada kotak menjadi
+   liquid glass seperti di iPhone, dan isi teksnya bisa disalin — khusus
+   kolom yang bisa disalin HANYA fitur PBRO.
+[BARU]
+471
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+<style id="npbGlass">
+/* ====== v3.25.2 LIQUID GLASS (gaya iPhone) — bilah besar pada kotak + SALIN TEKS ======
+   Permintaan pemilik 2027-01-02: ubah semua bilah-bilah pada kotak menjadi
+   liquid glass seperti di iPhone, dan isi teksnya bisa disalin — khusus
+   kolom yang bisa disalin HANYA fitur PBRO.
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+npbGlass: catatan revisi (teks kecil polos + wallpaper dipertemangkan)
+[LAMA]
+440
+   - Salin teks: seleksi teks dimatikan di seluruh aplikasi, diaktifkan
+     HANYA pada #pbroResults (Hasil 1 PBRO + Hasil 2 FT PROMOSI + Tabel
+     Pencarian Hasil) — nilai bisa diseleksi lalu disalin (Ctrl+C).
+   - PERFORMA (revisi laporan pemilik "aplikasi terasa berat"; terukur pada
+     layar hasil PBRO 120 ribu baris: 60 FPS -> 19 FPS sebelum revisi ini):
+     (1) wallpaper warna DIPINDAH ke body::before position:fixed — SATU
+[BARU]
+877
+   - Salin teks: seleksi teks dimatikan di seluruh aplikasi, diaktifkan
+     HANYA pada #pbroResults (Hasil 1 PBRO + Hasil 2 FT PROMOSI + Tabel
+     Pencarian Hasil) — nilai bisa diseleksi lalu disalin (Ctrl+C).
+   - v3.25.2 (revisi pemilik "kolom teks kecil diberi gelembung keliatan
+     aneh; background terlalu menyala tidak elegan"): teks KECIL (pil,
+     aturan, catatan, status) TIDAK diberi gelembung kaca — kembali polos
+     ala v3.24; wallpaper warna DIPERTEMANGKAN (alpha ± 1/3 dari v3.25.1)
+     agar tenang/elegan. Kaca tetap pada bilah BESAR: kartu statistik,
+     kartu utama, drop, tabel, isian, panel, kartu fitur, login/modal.
+   - PERFORMA (revisi laporan pemilik "aplikasi terasa berat"; terukur pada
+     layar hasil PBRO 120 ribu baris: 60 FPS -> 19 FPS sebelum revisi ini):
+     (1) wallpaper warna DIPINDAH ke body::before position:fixed — SATU
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+npbGlass: wallpaper alpha 1/3 + teks kecil keluar grup material kaca
+[LAMA]
+2363
+     berupa gradasi lembut sehingga blur nyaris tak terlihat bedanya.
+     (3) hover hanya transform+border (tanpa animasi filter/box-shadow). */
+body{background:var(--bg)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;transform:translateZ(0);background:radial-gradient(1100px 620px at 82% -8%,rgba(85,213,206,.34),transparent 62%),radial-gradient(950px 580px at -10% 106%,rgba(89,170,255,.36),transparent 58%),radial-gradient(840px 540px at 50% 58%,rgba(126,106,255,.34),transparent 62%),radial-gradient(700px 440px at 12% 30%,rgba(42,178,168,.28),transparent 60%),radial-gradient(560px 360px at 96% 62%,rgba(255,106,180,.14),transparent 58%)}
+/* SEMUA bilah pada kotak — kartu utama, kotak drop, bingkai tabel, bungkus
+   log, kartu statistik, pil, aturan, catatan, status, isian, panel cp:
+   material KACA PUTIH TIPIS ala iOS TANPA backdrop-filter (performa); warna
+   wallpaper tembus lewat isian transparan, tepi terang + kilau specular
+   menjaga kesan kaca */
+.card{background:linear-gradient(165deg,rgba(255,255,255,.11),rgba(255,255,255,.025) 55%,rgba(255,255,255,.06)),rgba(9,20,36,.12);border:1px solid rgba(255,255,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(255,255,255,.05),0 18px 50px rgba(2,8,18,.50);border-radius:20px}
+.drop,.tablewrap,.cpLogWrap,.stat,.percentCard,.rule,.pill,.note,.status,input[type=search],.dateInput,.dateSelect,.cpPanel,.cpStat,.cpLog{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.045) 24%,rgba(255,255,255,.015) 48%,rgba(255,255,255,.055));border:1px solid rgba(255,255,255,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.40),inset 0 -1px 0 rgba(0,0,0,.12),0 8px 22px rgba(2,8,18,.30)}
+/* bayangan tipis di teks bilah supaya tetap tajam di atas kaca */
+.stat strong,.percentCard strong{text-shadow:0 1px 3px rgba(2,8,18,.50)}
+.stat span,.percentCard span{text-shadow:0 1px 2px rgba(2,8,18,.45)}
+.stat,.percentCard{border-radius:15px}
+.pill{border-radius:10px}
+.rule{border-radius:11px}
+.note{border-radius:12px;border-left:3px solid var(--cyan)}
+.status{border-radius:11px}
+.drop{border:2px dashed rgba(255,255,255,.38);border-radius:14px}
+.tablewrap{border-radius:13px}
+th{background:rgba(35,58,88,.62)}
+/* tombol & tab: material kaca TANPA blur (banyak tombol per layar; tab
+   aktif / primary tetap gradien warna pekat) */
+[BARU]
+2711
+     berupa gradasi lembut sehingga blur nyaris tak terlihat bedanya.
+     (3) hover hanya transform+border (tanpa animasi filter/box-shadow). */
+body{background:var(--bg)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;transform:translateZ(0);background:radial-gradient(1100px 620px at 82% -8%,rgba(85,213,206,.10),transparent 62%),radial-gradient(950px 580px at -10% 106%,rgba(89,170,255,.12),transparent 58%),radial-gradient(840px 540px at 50% 58%,rgba(126,106,255,.09),transparent 62%),radial-gradient(700px 440px at 12% 30%,rgba(42,178,168,.07),transparent 60%),radial-gradient(560px 360px at 96% 62%,rgba(255,106,180,.05),transparent 58%)}
+/* Bilah BESAR pada kotak — kartu utama, kotak drop, bingkai tabel, bungkus
+   log, kartu statistik, isian, panel cp: material KACA PUTIH TIPIS ala iOS
+   TANPA backdrop-filter (performa). Teks KECIL (pil, aturan, catatan,
+   status) TIDAK diberi gelembung kaca — kembali polos ala v3.24 (revisi
+   pemilik v3.25.2: gelembung pada teks kecil terlihat aneh). */
+.card{background:linear-gradient(165deg,rgba(255,255,255,.11),rgba(255,255,255,.025) 55%,rgba(255,255,255,.06)),rgba(9,20,36,.12);border:1px solid rgba(255,255,255,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(255,255,255,.05),0 18px 50px rgba(2,8,18,.50);border-radius:20px}
+.drop,.tablewrap,.cpLogWrap,.stat,.percentCard,input[type=search],.dateInput,.dateSelect,.cpPanel,.cpStat,.cpLog{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.045) 24%,rgba(255,255,255,.015) 48%,rgba(255,255,255,.055));border:1px solid rgba(255,255,255,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.40),inset 0 -1px 0 rgba(0,0,0,.12),0 8px 22px rgba(2,8,18,.30)}
+/* bayangan tipis di teks bilah supaya tetap tajam di atas kaca */
+.stat strong,.percentCard strong{text-shadow:0 1px 3px rgba(2,8,18,.50)}
+.stat span,.percentCard span{text-shadow:0 1px 2px rgba(2,8,18,.45)}
+.stat,.percentCard{border-radius:15px}
+.drop{border:2px dashed rgba(255,255,255,.38);border-radius:14px}
+.tablewrap{border-radius:13px}
+/* teks KECIL dinetralkan TOTAL — polos tanpa kotak apa pun (menimpa gaya
+   pill/aturan v2.97 yang masih berbentuk kapsul; status & catatan juga):
+   cukup warna teks cyan lembut, seperti teks biasa yang elegan */
+.pill,.rule{background:transparent;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.note{background:transparent;border:0;border-left:3px solid var(--cyan);box-shadow:none}
+.status{background:transparent;border:0;box-shadow:none}
+th{background:rgba(35,58,88,.62)}
+/* tombol & tab: material kaca TANPA blur (banyak tombol per layar; tab
+   aktif / primary tetap gradien warna pekat) */
+[AKHIR]
+[JALUR]
+src/frontend.rs
+[LABEL]
+npbGlass: netralkasi total .pill/.rule/.note/.status + label & transisi
+[LAMA]
+1176
+#npbChip .npbName{color:#eaf2fc}
+#npbChip .npbRole{color:#bcd7f5}
+/* kontras label sekunder pada bilah kaca */
+.stat span,.percentCard span,.pill{color:#bcd2ec}
+.stat span,.percentCard span{font-weight:bold;letter-spacing:.2px}
+/* tombol kecil TES FOLDER (pojok kanan-bawah): material kaca tanpa blur */
+#npbTesBtn{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 6px 16px rgba(2,8,18,.30)}
+/* sentuhan hidup ala iOS: bilah terangkat halus saat kursor menyentuh —
+   hanya transform (terkomposit) + border; TANPA filter/box-shadow animasi */
+.stat,.percentCard,.pill,.rule,.note{transition:transform .16s ease,border-color .16s ease,backdrop-filter .18s ease}
+.stat:hover,.percentCard:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.60);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 10px 28px rgba(2,8,18,.45);backdrop-filter:blur(10px) saturate(150%);-webkit-backdrop-filter:blur(10px) saturate(150%)}
+/* SALIN TEKS — HANYA fitur PBRO (permintaan pemilik): seleksi dimatikan
+   di seluruh aplikasi, hidup hanya di area hasil PBRO. */
+[BARU]
+1152
+#npbChip .npbName{color:#eaf2fc}
+#npbChip .npbRole{color:#bcd7f5}
+/* kontras label sekunder pada bilah kaca */
+.stat span,.percentCard span{color:#bcd2ec}
+.stat span,.percentCard span{font-weight:bold;letter-spacing:.2px}
+/* tombol kecil TES FOLDER (pojok kanan-bawah): material kaca tanpa blur */
+#npbTesBtn{background:linear-gradient(180deg,rgba(255,255,255,.13),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.30),0 6px 16px rgba(2,8,18,.30)}
+/* sentuhan hidup ala iOS: bilah terangkat halus saat kursor menyentuh —
+   hanya transform (terkomposit) + border; TANPA filter/box-shadow animasi */
+.stat,.percentCard{transition:transform .16s ease,border-color .16s ease,backdrop-filter .18s ease}
+.stat:hover,.percentCard:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.60);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 10px 28px rgba(2,8,18,.45);backdrop-filter:blur(10px) saturate(150%);-webkit-backdrop-filter:blur(10px) saturate(150%)}
+/* SALIN TEKS — HANYA fitur PBRO (permintaan pemilik): seleksi dimatikan
+   di seluruh aplikasi, hidup hanya di area hasil PBRO. */
+[AKHIR]
+[JALUR]
+Cargo.lock
+[LABEL]
+Cargo.lock: versi bli 3.25.1 -> 3.25.2
+[LAMA]
+31
+name = "bli"
+version = "3.25.1"[BARU]
+31
+name = "bli"
+version = "3.25.2"[AKHIR]

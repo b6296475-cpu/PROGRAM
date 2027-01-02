@@ -26,9 +26,11 @@
 //      WebView2 tidak terlihat host, jadi verifikasi lokal pra-v3.8 wajib
 //      tetap ada sebagai cadangan (tanpa sesi backend, rate-limit
 //      dihormati); ganti sandi punya cadangan setara.
-//   E. (v3.25) LIQUID GLASS + SALIN TEKS HANYA PBRO + PERFORMA: blok <style
-//      id="npbGlass"> wajib ada dan memuat (1) material kaca untuk semua
-//      bilah pada kotak, (2) user-select:none global, (3) user-select:text
+//   E. (v3.25+) LIQUID GLASS + SALIN TEKS HANYA PBRO + PERFORMA + TAMPILAN:
+//      blok <style id="npbGlass"> wajib ada dan memuat (1) material kaca
+//      untuk bilah BESAR pada kotak, (1b) teks KECIL (pil/aturan/catatan/
+//      status) TANPA gelembung kaca — kembali polos ala v3.24 (revisi
+//      pemilik v3.25.2), (2) user-select:none global, (3) user-select:text
 //      HANYA untuk #pbroResults — seleksi teks di luar PBRO tidak boleh
 //      diaktifkan kembali, (4) PERFORMA: backdrop-filter pada elemen STATIS
 //      dalam aliran gulir DILARANG (laporan pemilik "aplikasi terasa berat":
@@ -288,10 +290,14 @@ fn uji_login_cadangan_lokal() {
 }
 
 /// v3.25 (permintaan pemilik 2027-01-02) — LIQUID GLASS + SALIN TEKS
-/// HANYA PBRO + PERFORMA (revisi laporan "aplikasi terasa berat").
+/// HANYA PBRO + PERFORMA (revisi "aplikasi terasa berat") + TAMPILAN
+/// (revisi v3.25.2: "kolom teks kecil diberi gelembung keliatan aneh;
+/// background terlalu menyala tidak elegan").
 /// Menjaga invariant desain DAN invariant performa:
-/// (1) blok <style id="npbGlass"> ada; semua bilah pada kotak berbahan
+/// (1) blok <style id="npbGlass"> ada; bilah BESAR pada kotak berbahan
 ///     material kaca (isian tembus + tepi terang + kilau specular);
+/// (1b) teks KECIL (pil/aturan/catatan/status) TANPA gelembung kaca —
+///     kembali polos ala v3.24; wallpaper warna perredup/di-pertemangkan;
 /// (2) wallpaper warna = SATU lapisan body::before position:fixed yang
 ///     terkomposit sekali — bukan latar body terkunci-gulir;
 /// (3) backdrop-filter HANYA pada lapisan melayang (kartu login/modal)
@@ -310,10 +316,29 @@ fn uji_liquid_glass_dan_salin_pbro() {
         .and_then(|s| s.split("</style>").next())
         .expect("blok <style id=\"npbGlass\"> harus ada di INDEX_HTML (v3.25)");
 
-    // (1) material kaca untuk SEMUA bilah pada kotak (satu grup gabungan)
+    // (1) material kaca untuk bilah BESAR pada kotak (satu grup gabungan)
     assert!(
-        glass.contains(".drop,.tablewrap,.cpLogWrap,.stat,.percentCard,.rule,.pill,.note,.status,input[type=search],.dateInput,.dateSelect,.cpPanel,.cpStat,.cpLog{"),
-        "semua bilah pada kotak (drop/tabel/log/statistik/pil/aturan/catatan/status/isian/panel cp) wajib satu grup material kaca"
+        glass.contains(".drop,.tablewrap,.cpLogWrap,.stat,.percentCard,input[type=search],.dateInput,.dateSelect,.cpPanel,.cpStat,.cpLog{"),
+        "bilah besar pada kotak (drop/tabel/log/statistik/isian/panel cp) wajib satu grup material kaca"
+    );
+
+    // (1b) v3.25.2: teks KECIL (pil/aturan/catatan/status) TANPA gelembung
+    //      kaca — dikeluarkan dari grup material; kembali polos ala v3.24
+    //      (revisi pemilik: "kolom teks kecil diberi gelembung keliatan aneh")
+    let baris_material = glass
+        .lines()
+        .find(|l| l.contains(".drop,.tablewrap,.cpLogWrap"))
+        .expect("baris grup material kaca harus ada");
+    for kecil in [".rule", ".pill", ".note", ".status"] {
+        assert!(
+            !baris_material.contains(kecil),
+            "elemen teks kecil {} tidak boleh diberi gelembung kaca (revisi pemilik v3.25.2) — keluarkan dari grup material",
+            kecil
+        );
+    }
+    assert!(
+        glass.contains(".pill,.rule{background:transparent;border:0;box-shadow:none"),
+        "teks kecil (pil/aturan) wajib dinetralkan total — polos tanpa kotak/latar (revisi pemilik v3.25.2: gelembung pada teks kecil terlihat aneh)"
     );
     assert!(
         glass.contains(".card{background:linear-gradient(165deg,rgba(255,255,255,"),
